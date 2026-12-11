@@ -1,85 +1,137 @@
-# Kaggle engine — security, limits, and the two seams
+# Kaggle engine — one runner, security, limits, and the one seam
 
 `ai_local_tools/kaggle/` is the former standalone overflow lane merged in
-(DECISIONS 0009, 0011): quota gate, pre-push validators, kernel metadata,
-dataset cache helpers, job templates, and the engine behind
+(DECISIONS 0009, 0011) and reconciled with the live runner (0012): quota
+gate, pre-push validators, kernel metadata, dataset cache helpers, the
+one runner kernel, its run-folder builder, and the engine behind
 [kaggle-engine-interface.md](kaggle-engine-interface.md). Stdlib only; the
-app never imports torch. Status, honestly: **code present, live dispatch
-not wired yet.** `health()` names the missing piece; until both seams below
-are present every Kaggle job fails plainly and nothing uploads. No
-authenticated call has been made through this package.
+app never imports torch. Status, honestly: **the runner is live-proven on
+Kaggle (2026-12-11); this app's path through a configured transport is
+not yet.** `health()` names the missing piece; until the transport seam is
+present every Kaggle job fails plainly and nothing uploads. No
+authenticated call has been made through this package. Platform limits and
+reset math: [kaggle-playbook.md](kaggle-playbook.md).
 
-## The two seams (both owner-local, never committed)
+## The one runner
 
-1. **Consolidated kernel template.** One private, reused, parameterized
-   script kernel — a run is data, not new code, and there are no one-off
-   notebooks. It lands at `ai_local_tools/kaggle/templates/consolidated/job.py`
-   (today a marked placeholder that makes the engine refuse dispatch), or a
-   local copy is named by `kaggle_kernel_template` in local config while it
-   is being proven. Shape the engine already speaks: the clean template
-   carries `__MANIFEST_JSON__` and `__INPUTS_B64__`; dispatch injects
-   `{job_id, self_deadline_minutes, inputs: {frame-0001: {bytes, sha256}},
-   items: [{id, recipe, input, params}]}` plus the allowlisted frames
-   base64-embedded, renamed, with no local path or credential anywhere.
-   The kernel hash-checks inputs, downloads only the pinned models the
-   manifest needs (revision + sha256 + size, safetensors), runs a loopback
-   ComfyUI child it terminates before exit (batch work, not a server),
-   keeps a hard self-deadline, and writes PNGs plus `summary.json` with
-   per-item seconds, peak VRAM, sizes and output hashes. The engine reads
-   that summary and hash-verifies every expected frame — no partial
-   success. Honest limit: the script gate is about 1 MB total, so embedded
-   inputs suit a few small frames; the engine refuses a larger rendered
-   kernel plainly, and a private-dataset route for large batches is not
-   built yet.
-2. **Reviewed transport + auth.** This repo holds no credential and has no
-   way to ask for one. A Kaggle personal token is effectively full-account,
-   long-lived, with no read-only scope — a password. It lives only in the
-   owner's credential store. Local config names owner-local factories
-   outside this repo as `"module:factory"`: `kaggle_auth` (a callable that
-   adds authentication to a prepared request; used only for the read-only
-   live quota snapshot in `client.py`) and `kaggle_transport` (an object
-   with `push(job) -> remote_id`, `status(remote_id)`, `pull(remote_id,
-   dest_dir)`, optional `cancel(remote_id)`). The transport must upload
-   exactly the explicit allowlist, keep the kernel explicitly private and
-   read visibility back (`client.require_private`), allowlist its hosts,
-   bound its reads, and never log signed URLs, query strings or headers.
-   The official CLI stays unauthenticated and is never wrapped: as reviewed,
-   authenticated use auto-authenticates at import with the raw token,
-   prints authorization headers under a generic verbose flag, can write a
-   live key into a cwd `.env`, and folder uploads ship hidden files and
-   symlink targets unasked. `kaggle_kernel_id` (account/slug) also lives in
-   local config only; health never returns it, a token, or a local path.
+Every Kaggle image job goes through the ONE private script kernel
+`ai-tools-runner` (`ai_local_tools/kaggle/runner.py`) with a job config —
+no one-off kernels, no copied job scripts, no per-experiment slugs. A new
+capability is a new tool in the runner plus tests, or it does not run on
+Kaggle. The repo file is the source of truth; the kernel on Kaggle is a
+deployed copy of it plus one config. The slug is generic and lives here;
+the account name never does — `kaggle_kernel_id` is local config only.
+Script, not notebook, deliberately: the API push sends one text file,
+scripts diff and run identically locally, notebooks add cell/JSON churn
+and hidden state. `kaggle-runner.ipynb` beside this file is a thin
+human-browsing wrapper, never the source.
+
+A run is runner.py verbatim plus `JOB_CONFIG` and hash-pinned
+`EMBEDDED_INPUTS`, assembled by `dispatch.assemble_script` — the same
+function for the app engine and the manual run-folder builder
+(`python -m ai_local_tools.kaggle.dispatch examples/kaggle/<tool>.json
+--dest <run-folder> --input-root <folder>`, `--dry-run` for the plan
+alone), so the two paths cannot drift. Config: `job_id`, `tool`, optional
+`params`/`seed`/`self_deadline_minutes`, `items[]` of
+`{name, input, mask, prompt, seed, params}`; unknown param keys are
+refused. The kernel hash-checks inputs, downloads only the pinned models
+the tool needs (revision + sha256 + size, safetensors/ONNX), runs a
+loopback ComfyUI child it terminates before exit where one is needed,
+keeps a hard self-deadline, and writes `<name>.png` per item (plus
+`<name>-mask.png` for background) and `summary.json` — config, pins,
+`images` rows with per-image hash, seconds and pixel QA, `errors`,
+`finished`. The engine reads that summary and hash-verifies every expected
+frame; no partial success. Honest limit: the script gate is about 1 MB
+total, so embedded inputs suit a few small frames (a same-dimension JPEG
+derivative is the proven trick); oversize is refused plainly with the fix
+named, and `dataset_sources` is runner-wired for the day a reviewed
+private-dataset upload exists. No attestation is asserted by this repo:
+legacy fields a local helper requires come from the submitter, out loud,
+via `--manifest-extra`.
+
+| runner tool | stack | where | live status (2026-12-11) |
+|---|---|---|---|
+| enhance | SeedVR2 3B INT8, 2x then Lanczos back | GPU | proven |
+| upscale | SeedVR2, keep the larger frame | GPU | proven to 3x/5760px; 4x untested |
+| background | BiRefNet_lite ONNX standalone | CPU, no GPU quota | proven, one portrait, edge caveats |
+| expand | Klein reference + prepared canvas, original back | GPU | **quality failed** — blurred smear |
+| object-removal | Klein reference + greyed mask, mask only composited in | GPU | conditional — small, soft, dark only |
+| generate-nova / generate-qwen / klein-reference | reference edits | GPU | proven (qwen research licence only); not app recipes |
+
+## The one seam (owner-local, never committed)
+
+**Reviewed transport + auth.** This repo holds no credential and has no way
+to ask for one. A Kaggle personal token is effectively full-account,
+long-lived, with no read-only scope — a password. It lives only in the
+owner's credential store. Local config names owner-local factories outside
+this repo as `"module:factory"`: `kaggle_auth` (a callable that adds
+authentication to a prepared request; used only for the read-only live
+quota snapshot in `client.py`) and `kaggle_transport` (an object with
+`push(job) -> remote_id`, `status(remote_id)`, `pull(remote_id, dest_dir)`,
+optional `cancel(remote_id)`). The job carries the assembled script,
+private metadata, the upload-safe manifest, the runner config and the
+explicit allowlist. The transport must upload exactly that, keep the
+kernel explicitly private and read visibility back
+(`client.require_private`), allowlist its hosts, bound its reads, and
+never log signed URLs, query strings or headers. The official CLI stays
+unauthenticated and is never wrapped: as reviewed, authenticated use
+auto-authenticates at import with the raw token, prints authorization
+headers under a generic verbose flag, can write a live key into a cwd
+`.env`, and folder uploads ship hidden files and symlink targets unasked.
+Health never returns the kernel id, a token, or a local path. The runner
+downloads pinned models, so a configured kernel needs
+`kaggle_enable_internet` set in local config, out loud — dispatch refuses
+without it instead of failing inside a paid session.
 
 ## Quota, rates, eligibility
 
 - About 30 GPU h/week (2x T4 15 GiB, no NVLink — 2 cards are not one big
   card; Turing, so FP16/INT8, no BF16/TF32/FP8, no FlashAttention-2),
   20 TPU h/week, reset Saturday 00:00 UTC, fixed boundary, no rollover,
-  wall-clock session time counts. 20 GB saved disk, roughly 200 GB of
-  private datasets. Availability is not guaranteed; free accelerators queue.
-- Estimates are measured, not allowed for: SeedVR2 INT8 on a T4 ran about
-  36–40 s per frame after about 3.6 min of session setup in the owner's
-  live runs of 2026-12-11. `routing.quota()` plans with the slow end
-  (40 s/frame + 3.6 min), labelled with that source. A recipe that has not
-  earned a rate does not borrow one.
-- Dispatch re-checks real quota through `gate_run`: unknown quota refuses
-  (never guessed), the estimate plus a safety margin (30 min default,
-  `kaggle_quota_safety_minutes`) must fit what remains, the per-session
-  cap, and the quota week — a run crossing the reset is refused, because
-  cross-boundary behaviour is undocumented and this code does not plan
-  tricks around it.
-- Eligibility is hardware + recipe proof (`routing.KAGGLE`): today only
-  faithful-enhance and upscale (SeedVR2 INT8, proven on a T4). Background,
-  expand-canvas and object-remove stay ineligible until live-test evidence
-  exists, whatever modes a kernel template may carry; flipping one is a
-  decision recorded with its evidence and measured rate, never a refactor.
-  Face-restore and old-photo are not in the kernel at all (licence/graph
-  unsettled).
+  wall-clock session time counts. CPU kernels have no published weekly
+  quota. 20 GB saved disk, roughly 200 GB of private datasets.
+  Availability is not guaranteed; free accelerators queue.
+- Estimates are measured per recipe, never borrowed (`routing._RATES`,
+  live 2026-12-11). SeedVR2 on a T4: ~36–40 s a frame after ~3.6 min of
+  setup in the batch runs; through the runner, 2x took 34.9 s (PSNR 43.54
+  against the original — the proven one-off recipe reproduced exactly) and
+  3x/5760px, 18.7 MP on one T4 with no OOM, took 78.2 s after ~108 s of
+  setup, and was no better than 2x at matched size. Planning keeps the
+  slow end (40 s + 3.6 min; 80 s past 2x). Background is CPU: 67.7 s of
+  kernel time for three modes of one 1024x2048 portrait (~15–20 s an item,
+  model download included), zero GPU quota; queue/startup outside the
+  kernel is not measured and not claimed.
+- Dispatch re-checks real quota through `gate_run` for the tool's own
+  accelerator: unknown GPU quota refuses GPU work (never guessed) and does
+  not block a CPU kernel; the estimate plus a safety margin (30 min
+  default, `kaggle_quota_safety_minutes`) must fit what remains, the
+  per-session cap, and the quota week — a run crossing the reset is
+  refused, because cross-boundary behaviour is undocumented and this code
+  does not plan tricks around it.
+- Eligibility is hardware + recipe proof (`routing.KAGGLE`), and a caveat
+  that cannot be gated in code keeps a recipe out. Eligible:
+  faithful-enhance; upscale, refused past the proven 3x/5760px because
+  4x/8192px is untested and may OOM; background, with its caveats in the
+  reason the user sees (transparent/black usable, a thin dark fringe and
+  faint halo on white, one soft background wedge kept between the legs,
+  interior alpha 254 not 255, one portrait — not wispy hair, glass, groups
+  or animals). Not eligible: expand-canvas, which quality-failed live (the
+  borders are a blurred smear, because the reference canvas is a blurred
+  stretch and Klein is faithful to it; the next route is a real
+  masked-outpaint template, not a label change), and object-remove, a
+  conditional pass only (one small object in a soft dark background, the
+  patch blur rather than reconstruction, daylight/texture/large untested)
+  whose mask the app seam does not carry yet — Auto cannot honestly gate
+  "soft and dark only", so it stays out until both change. Face-restore
+  and old-photo are not in the runner at all (licence/graph unsettled).
+  The runner keeps the failed and conditional tools as recorded
+  experiments; a mode existing there is never eligibility.
 - Refusals are mechanical only: GPU lease/queue, quota unknown or genuinely
   insufficient, per-project never-upload (routing, before the engine),
-  eligibility, validator errors, hash mismatches, the script size gate, a
-  missing seam. No content ceiling is coded in this repo; an owner policy
-  hook may add its own rules outside it. AIs submit freely (DECISIONS 0010).
+  eligibility, a size past the proven limit, validator errors, hash
+  mismatches, the script size gate, a missing transport. No content
+  ceiling is coded in this repo; an owner policy hook may add its own rules
+  outside it. AIs submit freely (DECISIONS 0010).
 
 ## Hard lines the validators enforce
 
@@ -107,8 +159,11 @@ through the normal pipeline — temp-then-rename, hash-verified, same QA,
 
 ## Tests
 
-`tests/test_kaggle_units.py` (ported pure logic) and `tests/test_kaggle.py`
-(contract end to end against a synthetic fake transport, template injection
-and summary hashes included). CI never touches Kaggle, spends quota, or
+`tests/test_kaggle_units.py` (ported pure logic), `tests/test_kaggle_runner.py`
+(config, dry-run per tool, proven graph shapes, run-folder build, and the
+regression that executes the assembled script — compile() alone let raw JSON
+kill the first live run) and `tests/test_kaggle.py` (contract end to end
+against a synthetic fake transport, real runner assembly and summary shape,
+CPU/GPU gates and the proven-size refusal included). CI never touches Kaggle, spends quota, or
 needs a token. Fake secrets are assembled at runtime; `scripts/security_scan.py`
 stays fail-closed over the package.

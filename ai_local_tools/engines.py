@@ -209,8 +209,8 @@ class LocalEngine:
 
 class KaggleEngine:
     """Seam for the internal ai_local_tools.kaggle package (quota gate,
-    validators, templates, generation modes, one parameterized
-    notebook — merged in, not a separate repo). Full contract:
+    validators, the one live-proven runner kernel and its builder —
+    merged in, not a separate repo; DECISIONS 0012). Full contract:
     docs/kaggle-engine-interface.md. The package provides
     KaggleEngine(cfg) with health() / quota(frames) / estimate(asset,
     params) / dispatch(manifest) -> job_id / poll(job_id) /

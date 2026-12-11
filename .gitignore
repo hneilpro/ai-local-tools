@@ -89,3 +89,6 @@ access_token
 checkpoints/
 datasets/
 kaggle-jobs/
+access_token.*
+kernel-metadata.json
+upload-manifest.json

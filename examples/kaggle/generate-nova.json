@@ -1,0 +1,15 @@
+{
+ "job_id": "nova-01",
+ "tool": "generate-nova",
+ "params": {
+  "mp": 2.0
+ },
+ "items": [
+  {
+   "name": "scene-a",
+   "input": "reference.jpg",
+   "seed": 4211,
+   "prompt": "<your prompt; reference-edit, describe what must stay identical>"
+  }
+ ]
+}

@@ -1,0 +1,14 @@
+{
+ "job_id": "enhance-01",
+ "tool": "enhance",
+ "items": [
+  {
+   "name": "frame-a",
+   "input": "frame-a.webp"
+  },
+  {
+   "name": "frame-b",
+   "input": "frame-b.webp"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "job_id": "object-removal-test-01",
+ "tool": "object-removal",
+ "items": [
+  {
+   "name": "scene-a-clean",
+   "input": "scene-a.jpg",
+   "mask": "scene-a-mask.png",
+   "seed": 42
+  }
+ ]
+}

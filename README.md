@@ -24,7 +24,7 @@ API-first: every capability is a versioned REST route under `/api/v1`; the human
 
 ## Where jobs run
 
-A switch at the top of every page: Auto (local GPU first, Kaggle free quota when it is busy), Local only, or Kaggle only — saved, with GPU busy/free and quota beside it, plus a per-job override and a per-project upload policy (ask by default / allow / never; never-upload beats everything). Every run says where it ran and why. The internal Kaggle engine package (`ai_local_tools/kaggle/`: quota gate, validators, templates, measured SeedVR2 rates) is in, but live dispatch is not wired yet — the consolidated kernel template and the owner's reviewed transport are the two seams in [docs/kaggle.md](docs/kaggle.md) — so Kaggle jobs fail plainly today and nothing uploads; the contract is [docs/kaggle-engine-interface.md](docs/kaggle-engine-interface.md).
+A switch at the top of every page: Auto (local GPU first, Kaggle free quota when it is busy), Local only, or Kaggle only — saved, with GPU busy/free and quota beside it, plus a per-job override and a per-project upload policy (ask by default / allow / never; never-upload beats everything). Every run says where it ran and why. The internal Kaggle engine package (`ai_local_tools/kaggle/`: quota gate, validators, the one runner kernel live-proven 2026-12-11, measured per-recipe rates) is in, but live dispatch is not wired yet — the owner's reviewed transport is the one seam in [docs/kaggle.md](docs/kaggle.md) — so Kaggle jobs fail plainly today and nothing uploads; the contract is [docs/kaggle-engine-interface.md](docs/kaggle-engine-interface.md).
 
 ## Run
 

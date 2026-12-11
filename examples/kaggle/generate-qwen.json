@@ -1,0 +1,12 @@
+{
+ "job_id": "qwen-01",
+ "tool": "generate-qwen",
+ "items": [
+  {
+   "name": "edit-a",
+   "input": "reference.jpg",
+   "seed": 3101,
+   "prompt": "<your surgical edit prompt>"
+  }
+ ]
+}

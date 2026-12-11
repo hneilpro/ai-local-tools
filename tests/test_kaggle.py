@@ -1,6 +1,8 @@
 """The Kaggle engine contract, faked end to end. CI never touches
 Kaggle, spends quota, or needs a token: the transport below is a
-synthetic in-process fake and the kernel template is written in code."""
+synthetic in-process fake. The kernel is the real runner.py: dispatch
+assembles it verbatim, and the summary shape below is the one the live
+runs actually wrote (DECISIONS 0012)."""
 import hashlib, json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,8 +16,6 @@ from ai_local_tools.kaggle.validate import errors, validate_job
 from conftest import make_image
 
 MONDAY = lambda: datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)  # mid quota week
-KERNEL = ("import time\nSELF_DEADLINE_SECONDS = 3600\n"
-          "print('batch: read manifest, write outputs, end')\n")
 
 
 class FakeTransport:
@@ -42,8 +42,7 @@ class FakeTransport:
 
 @pytest.fixture
 def wired(cfg, tmp_path):
-    template = tmp_path / "kernel.py"; template.write_text(KERNEL)
-    cfg.update(kaggle_kernel_template=str(template), kaggle_quota_hours_remaining=20,
+    cfg.update(kaggle_quota_hours_remaining=20,
                _kaggle_transport=FakeTransport(), _kaggle_now=MONDAY,
                _kaggle_sleep=lambda s: None)
     return cfg
@@ -62,19 +61,23 @@ def manifest(tmp_path, n=1, recipe="faithful-enhance", params=None):
 def test_health_honest_when_unwired_and_leaks_nothing(cfg):
     h = KaggleEngine(cfg).health()
     assert h["engine"] == "kaggle" and h["ok"] is False and h["dispatch_wired"] is False
-    assert h["token_configured"] is False and "placeholder" in h["detail"]
-    assert "transport" in h["detail"] and "nothing uploads" in h["detail"]
-    cfg.update(kaggle_kernel_id="some-account/secret-slug", kaggle_kernel_template="/nope/x.py")
+    assert h["token_configured"] is False and h["kernel"] == "ai-tools-runner"
+    assert "live-proven" in h["detail"] and "transport" in h["detail"]
+    assert "nothing uploads" in h["detail"] and "placeholder" not in h["detail"]
+    cfg.update(kaggle_kernel_id="some-account/secret-slug")
     blob = json.dumps(KaggleEngine(cfg).health())
-    assert "some-account" not in blob and "/nope" not in blob  # no account, no local path
+    assert "some-account" not in blob and "secret-slug" not in blob  # no account, ever
 
 
-def test_placeholder_and_shipped_templates_pass_validator():
-    root = Path(__file__).resolve().parent.parent / "ai_local_tools" / "kaggle" / "templates"
-    for name in ("cpu_smoke_test", "gpu_batch", "consolidated"):
-        config = json.loads((root / name / "job.json").read_text())
-        assert validate_job((root / name / "job.py").read_text(), config) == [], name
-    assert "TEMPLATE_PLACEHOLDER = True" in (root / "consolidated" / "job.py").read_text()
+def test_the_one_runner_passes_the_validator_and_no_templates_remain():
+    # Intentional change (DECISIONS 0012): the placeholder and the smoke/
+    # batch templates are superseded by the one live runner; two kernels
+    # would drift, so the directory is gone, not kept "just in case".
+    root = Path(__file__).resolve().parent.parent / "ai_local_tools" / "kaggle"
+    assert not (root / "templates").exists()
+    script = (root / "runner.py").read_text()
+    for accelerator in ("gpu", "cpu"):
+        assert validate_job(script, {"accelerator": accelerator}) == [], accelerator
 
 
 def test_unwired_dispatch_refuses_and_uploads_nothing(cfg, tmp_path):
@@ -91,8 +94,17 @@ def test_quota_measured_live_snapshot_and_unknown(cfg):
     assert q["quota_hours_remaining"] == 20 and q["enough"] and "snapshot" in q["quota_source"]
     est = KaggleEngine(cfg).estimate({}, {"tool": "enhance"})
     assert est["seconds"] == 256.0 and "measured" in est["detail"]  # 40s + 3.6 min setup
-    assert KaggleEngine(cfg).estimate({}, {"recipe": "background"})["seconds"] is None
-    assert KaggleEngine(cfg).estimate({}, {"tool": "background"})["seconds"] is None
+    # Background earned its own CPU rate live; it never borrows SeedVR2's,
+    # and it spends no GPU quota even when the GPU pool is unknown.
+    bg = KaggleEngine(cfg).estimate({}, {"recipe": "background"})
+    assert bg["seconds"] == 38.0 and "CPU" in bg["detail"]  # 20s + 0.3 min
+    assert bg["quota"]["estimated_quota_hours"] == 0.0 and bg["quota"]["enough"]
+    assert KaggleEngine(cfg).estimate({}, {"tool": "background"})["seconds"] == 38.0
+    assert KaggleEngine(cfg).estimate({}, {"recipe": "expand-canvas"})["seconds"] is None
+    assert KaggleEngine(cfg).estimate({}, {"recipe": "object-remove"})["seconds"] is None
+    big = KaggleEngine(cfg).estimate({}, {"recipe": "upscale", "scale": 3.0})
+    assert big["seconds"] == 296.0  # 3x plans at its measured 78.2s, not 2x's rate
+    assert KaggleEngine(cfg).estimate({}, {"recipe": "upscale", "scale": 4.0})["seconds"] is None
 
 
 def test_dispatch_poll_pull_verify_round_trip(wired, tmp_path):
@@ -119,16 +131,30 @@ def test_run_one_frame_and_app_seam(wired, tmp_path):
     out = Seam(wired).run(source, {"tool": "upscale", "scale": 2.0}, tmp_path / "big.png")
     assert out["engine"] == "kaggle" and out["job_id"].startswith("k-") and len(out["sha256"]) == 64
     assert Seam(wired).health()["installed"] is True
+    cut = KaggleEngine(wired).run(source, {"tool": "background", "mode": "black",
+                                           "color": "#000000", "feather": 1.0},
+                                  tmp_path / "cut.png")
+    assert cut["engine"] == "kaggle"
+    job = wired["_kaggle_transport"].jobs["remote-1"]
+    assert job["accelerator"] == "cpu" and job["runner_config"]["tool"] == "background"
     with pytest.raises(KaggleRefused, match="no Kaggle recipe"):
-        KaggleEngine(wired).run(source, {"tool": "background"}, tmp_path / "x.png")
+        KaggleEngine(wired).run(source, {"tool": "expand"}, tmp_path / "x.png")
 
 
 def test_mechanical_refusals_only(wired, tmp_path):
     eng = KaggleEngine(wired)
-    with pytest.raises(KaggleRefused, match="not proven on Kaggle"):  # eligibility unchanged
-        eng.dispatch(manifest(tmp_path, recipe="background"))
-    assert not routing.eligibility("expand-canvas")["eligible"]
-    assert not routing.eligibility("object-remove")["eligible"]
+    # The verdicts, gated (DECISIONS 0012): expand quality-failed live,
+    # object removal is conditional and Auto cannot gate "soft dark only".
+    with pytest.raises(KaggleRefused, match="quality-failed"):
+        eng.dispatch(manifest(tmp_path, recipe="expand-canvas"))
+    with pytest.raises(KaggleRefused, match="conditional live pass"):
+        eng.dispatch(manifest(tmp_path, recipe="object-remove"))
+    assert routing.eligibility("background")["eligible"]
+    assert "fringe" in routing.eligibility("background")["reason"]  # caveat rides along
+    with pytest.raises(KaggleRefused, match="untested and may OOM"):
+        eng.dispatch(manifest(tmp_path, recipe="upscale", params={"scale": 4.0}))
+    with pytest.raises(KaggleRefused, match="untested and may OOM"):
+        eng.dispatch(manifest(tmp_path, recipe="upscale", params={"longest_edge": 8192}))
     wired["kaggle_quota_hours_remaining"] = 0.05  # genuinely insufficient, margin included
     with pytest.raises(KaggleRefused, match="quota gate refused.*resets"):
         eng.dispatch(manifest(tmp_path, n=3))
@@ -145,16 +171,37 @@ def test_mechanical_refusals_only(wired, tmp_path):
     assert planted not in str(exc.value)
 
 
-def test_validator_and_metadata_gates(wired, tmp_path):
-    Path(wired["kaggle_kernel_template"]).write_text(
-        KERNEL + "import subprocess; subprocess.run(['ngrok', 'http', '8000'])\n")
+def test_validator_and_metadata_gates(wired, tmp_path, monkeypatch):
+    from ai_local_tools.kaggle import engine as engine_mod
+    real = engine_mod.validate_job
+    monkeypatch.setattr(engine_mod, "validate_job",
+                        lambda s, c: real(s + "\nimport subprocess; subprocess.run(['ngrok'])\n", c))
     with pytest.raises(KaggleRefused, match="pre-push validator"):
         KaggleEngine(wired).dispatch(manifest(tmp_path))
-    Path(wired["kaggle_kernel_template"]).write_text(KERNEL)
-    wired.update(kaggle_kernel_id="some-account/tools", kaggle_enable_internet=False)
-    KaggleEngine(wired).dispatch(manifest(tmp_path))
+    monkeypatch.undo()
+    eng = KaggleEngine(wired)
+    wired.update(kaggle_kernel_id="some-account/ai-tools-runner", kaggle_enable_internet=False)
+    with pytest.raises(KaggleRefused, match="kaggle_enable_internet"):
+        eng.dispatch(manifest(tmp_path))  # pinned downloads need it, said out loud
+    wired["kaggle_enable_internet"] = True
+    eng.dispatch(manifest(tmp_path))
     meta = wired["_kaggle_transport"].jobs["remote-1"]["metadata"]
-    assert meta["is_private"] is True and meta["enable_internet"] is False and meta["enable_gpu"]
+    assert meta["is_private"] is True and meta["enable_internet"] is True and meta["enable_gpu"]
+    assert meta["code_file"] == "image_job.py" and meta["title"] == "ai-tools-runner"
+    wired["_kaggle_transport"] = FakeTransport()
+    KaggleEngine(wired).dispatch(manifest(tmp_path, recipe="background",
+                                           params={"mode": "transparent"}))
+    meta = wired["_kaggle_transport"].jobs["remote-1"]["metadata"]
+    assert meta["enable_gpu"] is False  # background is a CPU kernel, no GPU quota
+
+
+def test_cpu_background_needs_no_gpu_quota_snapshot(wired, tmp_path):
+    wired["kaggle_quota_hours_remaining"] = None  # GPU unknown refuses GPU work only
+    eng = KaggleEngine(wired)
+    assert eng.dispatch(manifest(tmp_path, recipe="background",
+                                 params={"mode": "black"})).startswith("k-")
+    with pytest.raises(KaggleRefused, match="unknown"):
+        eng.dispatch(manifest(tmp_path))
 
 
 def test_pull_verify_no_partial_success(wired, tmp_path):
@@ -177,44 +224,59 @@ def test_cancel_reaches_transport(wired, tmp_path):
 def test_app_never_imports_torch():
     root = Path(__file__).resolve().parent.parent / "ai_local_tools"
     for path in root.rglob("*.py"):
-        if "templates" in path.parts: continue  # kernels run on Kaggle, not in the app
+        if path.name == "runner.py":
+            # The kernel, on Kaggle, checks the GPU it was given -- deferred
+            # inside setup, so importing it here loads no torch.
+            assert "\nimport torch" not in path.read_text()
+            continue
         assert "import torch" not in path.read_text(), path
+    import sys
+    from ai_local_tools.kaggle import dispatch, engine, runner  # noqa: F401
+    assert "torch" not in sys.modules
 
 
-def test_consolidated_template_injection_and_summary(wired, tmp_path):
-    # The real consolidated kernel's shape: clean template, run injected
-    # as __MANIFEST_JSON__ + __INPUTS_B64__, summary.json hashes back.
-    Path(wired["kaggle_kernel_template"]).write_text(
-        "import json, time\nSELF_DEADLINE_SECONDS = 3600\n"
-        "MANIFEST = json.loads(r'''__MANIFEST_JSON__''')\nINPUTS_B64 = __INPUTS_B64__\n")
+def test_runner_assembly_and_real_summary_shape(wired, tmp_path):
+    # The shape the live runs actually used (DECISIONS 0012), replacing the
+    # guessed __MANIFEST_JSON__ one: runner.py verbatim + JOB_CONFIG +
+    # EMBEDDED_INPUTS, and summary.json with `images` rows.
     class KernelFake(FakeTransport):
         def pull(self, remote_id, dest_dir):
             got = super().pull(remote_id, dest_dir)
-            summary = {"items": [{"id": "frame-0001", "outputs":
-                                  [{"file": o["name"], "sha256": o["sha256"]} for o in got["outputs"]]}],
-                       "errors": []}
+            summary = {"job_id": "x", "kernel": "ai-tools-runner", "tool": "enhance",
+                       "finished": True, "errors": [],
+                       "images": [{"name": "frame-0001", "file": o["name"],
+                                   "sha256": o["sha256"], "seconds": 34.9,
+                                   "width": 16, "height": 16, "ok": True}
+                                  for o in got["outputs"]]}
             (Path(dest_dir) / "summary.json").write_text(json.dumps(summary))
             return {}  # engine must read summary.json itself
     wired["_kaggle_transport"] = KernelFake()
     eng = KaggleEngine(wired)
-    job_id = eng.dispatch(manifest(tmp_path, params={"tool": "enhance", "seed": 7, "note": "it's fine"}))
-    script = wired["_kaggle_transport"].jobs["remote-1"]["script"]
-    assert "__MANIFEST_JSON__" not in script and "__INPUTS_B64__" not in script
+    job_id = eng.dispatch(manifest(tmp_path, params={
+        "tool": "enhance", "label": "Enhance", "seed": 7, "multiplier": 2.0,
+        "size_policy": "same", "color": "lab", "steps": 1}))
+    job = wired["_kaggle_transport"].jobs["remote-1"]
+    script = job["script"]
+    runner_text = (Path(__file__).resolve().parent.parent / "ai_local_tools"
+                   / "kaggle" / "runner.py").read_text()
+    assert script.startswith(runner_text[:2000]) and "JOB_CONFIG = json.loads(" in script
     assert "private-folder-name" not in script and str(tmp_path) not in script
-    ns = {}; exec(script, ns)  # rendered kernel is valid Python, data intact
-    assert ns["MANIFEST"]["items"] == [{"id": "frame-0001", "recipe": "faithful-enhance",
-                                        "input": "frame-0001",
-                                        "params": {"tool": "enhance", "seed": 7, "note": "it's fine"}}]
-    import base64
-    raw = base64.b64decode(ns["INPUTS_B64"]["frame-0001"])
-    assert hashlib.sha256(raw).hexdigest() == ns["MANIFEST"]["inputs"]["frame-0001"]["sha256"]
+    cfg = job["runner_config"]
+    assert cfg["tool"] == "enhance" and cfg["items"][0]["name"] == "frame-0001"
+    assert cfg["items"][0]["input"] == "frame-0001.png" and cfg["items"][0]["seed"] == 7
+    assert cfg["items"][0]["params"] == {"multiplier": 2.0, "size_policy": "same",
+                                         "color": "lab", "steps": 1}  # app keys filtered
+    # The exact uploaded file runs, not just parses (the 2026-12-11 bug).
+    import subprocess, sys
+    f = tmp_path / "image_job.py"; f.write_text(script)
+    out = subprocess.run([sys.executable, str(f), "--dry-run"],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout)["tool"] == "enhance"
     assert eng.pull_verify(job_id, tmp_path / "landed.png")["sha256"]
 
 
 def test_embedded_input_size_gate(wired, tmp_path):
-    Path(wired["kaggle_kernel_template"]).write_text(
-        "import json\nSELF_DEADLINE_SECONDS = 3600\n"
-        "MANIFEST = json.loads(r'''__MANIFEST_JSON__''')\nINPUTS_B64 = __INPUTS_B64__\n")
     wired["kaggle_max_script_bytes"] = 500
     with pytest.raises(KaggleRefused, match="script gate.*Nothing was uploaded"):
         KaggleEngine(wired).dispatch(manifest(tmp_path))

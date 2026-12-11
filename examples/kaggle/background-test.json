@@ -1,0 +1,10 @@
+{
+ "job_id": "background-test-01",
+ "tool": "background",
+ "items": [
+  {
+   "name": "cutout-a",
+   "input": "photo-a.jpg"
+  }
+ ]
+}

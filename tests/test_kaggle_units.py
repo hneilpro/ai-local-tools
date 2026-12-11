@@ -262,12 +262,14 @@ class Warnings(unittest.TestCase):
 
 
 class Templates(unittest.TestCase):
-    def test_shipped_templates_pass_clean(self):
-        for name in ("cpu_smoke_test", "gpu_batch"):
-            with self.subTest(template=name):
-                folder = ROOT / "ai_local_tools" / "kaggle" / "templates" / name
-                config = json.loads((folder / "job.json").read_text())
-                issues = validate_job((folder / "job.py").read_text(), config)
+    def test_shipped_runner_passes_clean(self):
+        # Intentional change (DECISIONS 0012): cpu_smoke_test/gpu_batch and
+        # the placeholder are superseded by the one live runner, whose
+        # self-deadline, markers and checkpoint shape they existed to prove.
+        script = (ROOT / "ai_local_tools" / "kaggle" / "runner.py").read_text()
+        for accelerator in ("cpu", "gpu"):
+            with self.subTest(accelerator=accelerator):
+                issues = validate_job(script, {"accelerator": accelerator})
                 self.assertEqual(issues, [], [str(i) for i in issues])
 
 

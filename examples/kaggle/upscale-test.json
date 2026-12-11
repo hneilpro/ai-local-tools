@@ -1,0 +1,13 @@
+{
+ "job_id": "upscale-test-01",
+ "tool": "upscale",
+ "params": {
+  "scale": 2.0
+ },
+ "items": [
+  {
+   "name": "frame-a-2x",
+   "input": "frame-a.webp"
+  }
+ ]
+}

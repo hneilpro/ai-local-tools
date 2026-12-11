@@ -1,0 +1,16 @@
+{
+ "job_id": "klein-01",
+ "tool": "klein-reference",
+ "params": {
+  "width": 832,
+  "height": 1216
+ },
+ "items": [
+  {
+   "name": "scene-a",
+   "input": "reference.jpg",
+   "seed": 21,
+   "prompt": "<your prompt>"
+  }
+ ]
+}

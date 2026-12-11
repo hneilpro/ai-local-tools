@@ -17,12 +17,24 @@ MODES = ("auto", "local", "kaggle")
 POLICIES = ("ask", "allow", "never")
 CPU_RECIPES = ("document-cleanup", "convert", "near-duplicates", "contact-sheet", "batch-rename-plan")
 # Fits a 15 GiB T4 AND the recipe is proven there. Anything else says why.
+# Live evidence 2026-12-11 through the one runner (docs/kaggle.md,
+# DECISIONS 0012). A caveat that cannot be gated in code keeps a recipe
+# out; a caveat the user can see in the result rides in the reason.
 KAGGLE = {
  "faithful-enhance": (True, "SeedVR2 INT8 proven on a T4; fits 15 GiB"),
- "upscale": (True, "SeedVR2 INT8 proven on a T4; fits 15 GiB at v1 sizes"),
- "background": (False, "BiRefNet fits a T4, but this recipe is not proven on Kaggle yet"),
- "expand-canvas": (False, "edit-model graph template not verified yet"),
- "object-remove": (False, "edit-model graph template not verified yet"),
+ "upscale": (True, "SeedVR2 INT8 proven on a T4 through the runner: 2x 34.9s, "
+                     "3x/5760px (18.7 MP, no OOM) 78.2s but no better than 2x at "
+                     "matched size; 4x/8192px untested, so Kaggle refuses past 3x/5760px"),
+ "background": (True, "BiRefNet_lite ONNX proven on a Kaggle CPU kernel (zero GPU "
+                       "quota, ~15-20s a frame), one portrait: transparent/black usable, "
+                       "thin dark fringe on white, a soft background wedge can be kept"),
+ "expand-canvas": (False, "tried live 2026-12-11 and quality-failed: the new borders "
+                           "are a blurred smear, not a scene; needs a real masked-outpaint "
+                           "template before it runs anywhere as a tool"),
+ "object-remove": (False, "conditional live pass only (one small object, soft dark "
+                           "background; the patch is blur, not reconstruction) and the "
+                           "app seam does not carry a mask yet; daylight, texture and "
+                           "large objects untested, and Auto cannot gate that honestly"),
  "face-restore": (False, "interface only until the model licence is settled"),
  "old-photo": (False, "edit-model graph template not verified yet"),
  "document-cleanup": (False, "CPU tool; no GPU needed"),
@@ -30,7 +42,8 @@ KAGGLE = {
 }
 def eligibility(recipe):
     ok, why = KAGGLE.get(recipe, (False, "not a GPU recipe"))
-    return {"eligible": ok, "reason": why, "hardware": "2x T4 15 GiB"}
+    return {"eligible": ok, "reason": why,
+            "hardware": "CPU kernel, no GPU quota" if recipe == "background" else "2x T4 15 GiB"}
 
 def global_mode(store):
     m = store.kv_get("routing_mode") or store.cfg.get("routing_mode", "auto")
@@ -107,29 +120,48 @@ def next_reset(now=None):
     reset = (now + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
     return reset + timedelta(days=7) if reset <= now else reset
 
-# Measured, not allowed for: SeedVR2 INT8 on a Kaggle T4 ran ~36-40s per
-# frame after ~3.6 min of session setup in the owner's live runs of
-# 2026-12-11 (docs/kaggle.md). The slow end is the planning number, and
-# only for the recipes that earned it (faithful-enhance, upscale); a new
-# eligible recipe brings its own measured rate or says unknown.
+# Measured, not allowed for (owner's live runs 2026-12-11, docs/kaggle.md).
+# SeedVR2 INT8 on a T4: ~36-40s a frame after ~3.6 min of session setup in
+# the batch runs; through the consolidated runner 2x took 34.9s and
+# 3x/5760px 78.2s after ~108s of setup. The slow end stays the planning
+# number, and 3x plans at its own measured rate, never 2x's. Background
+# is a CPU kernel: 67.7s of kernel time for three modes of one portrait
+# (~15-20s an item, model download included), zero GPU quota -- kernel
+# elapsed only, Kaggle queue/startup outside it is not measured. A recipe
+# that has not earned a rate does not borrow one.
 MEASURED_SECONDS_PER_FRAME = 40
 MEASURED_SETUP_MINUTES = 3.6
+_RATES = {  # recipe -> (seconds/frame, setup minutes, accelerator, basis)
+ "faithful-enhance": (40, 3.6, "gpu", "measured SeedVR2 on a T4: ~36-40s/frame "
+                      "+ ~3.6 min session setup (live runs 2026-12-11, docs/kaggle.md)"),
+ "upscale": (40, 3.6, "gpu", "measured SeedVR2 on a T4 through the runner: 2x 34.9s, "
+             "3x/5760px 78.2s, setup ~108s-3.6 min (live 2026-12-11, docs/kaggle.md)"),
+ "background": (20, 0.3, "cpu", "measured BiRefNet_lite CPU kernel: ~15-20s/frame, "
+                "67.7s for three modes incl. model download, zero GPU quota "
+                "(live 2026-12-11, docs/kaggle.md)"),
+}
 
-def quota(cfg, frames=0):
-    per = float(cfg.get("kaggle_planning_seconds_per_frame", MEASURED_SECONDS_PER_FRAME))
-    overhead = float(cfg.get("kaggle_session_overhead_minutes", MEASURED_SETUP_MINUTES))
+def quota(cfg, frames=0, recipe=None, params=None):
+    per, overhead, accel, basis = _RATES.get(recipe, _RATES["faithful-enhance"])
+    if recipe not in ("background",):  # local planning overrides are SeedVR2's
+        per = float(cfg.get("kaggle_planning_seconds_per_frame", per))
+        overhead = float(cfg.get("kaggle_session_overhead_minutes", overhead))
+    if recipe == "upscale" and params and (float(params.get("scale") or 2) > 2
+                                           or int(params.get("longest_edge") or 0) > 3840):
+        per = max(per, 80)  # 3x measured 78.2s; it does not ride at the 2x rate
     seconds = frames * per + (overhead * 60 if frames else 0)
-    est = round(seconds / 3600, 2) if frames else 0.0
+    est = 0.0 if accel == "cpu" else (round(seconds / 3600, 2) if frames else 0.0)
     remaining = cfg.get("kaggle_quota_hours_remaining")
     return {"frames": frames, "estimated_quota_hours": est, "estimated_seconds": round(seconds, 1),
+            "accelerator": accel, "recipe": recipe,
             "quota_hours_remaining": float(remaining) if remaining is not None else None,
             "weekly_quota_hours": float(cfg.get("kaggle_weekly_quota_hours", 30)),
             "reset_at_utc": next_reset().isoformat(),
             "reset_note": "Saturday 00:00 UTC; unused hours do not roll over",
-            "estimate_basis": f"measured SeedVR2 on a T4: ~36-40s/frame ({per:g}s used) + "
-                              f"~{overhead:g} min session setup (live runs 2026-12-11, docs/kaggle.md); "
+            "estimate_basis": f"{basis}; {per:g}s/frame + {overhead:g} min used; "
                               "the Kaggle engine re-checks real quota before dispatch",
-            "enough": None if remaining is None else est <= float(remaining)}
+            "enough": True if accel == "cpu" else
+                      (None if remaining is None else est <= float(remaining))}
 
 def policy_of(project):
     p = (project or {}).get("upload_policy") or "ask"
@@ -137,7 +169,8 @@ def policy_of(project):
 
 def decide(store, project, recipe, frames=1, requested=None, queue_anyway=False, chain=False):
     """One decision object for UI, API, dry-run and the stored run."""
-    cfg, gpu, elig, q = store.cfg, probe_gpu(store.cfg), eligibility(recipe), quota(store.cfg, frames)
+    cfg, gpu, elig = store.cfg, probe_gpu(store.cfg), eligibility(recipe)
+    q = quota(store.cfg, frames, recipe if recipe in _RATES else None)
     policy, mode = policy_of(project), requested if requested in MODES else global_mode(store)
     base = {"mode": mode, "requested": requested, "gpu": gpu, "kaggle_eligibility": elig,
             "quota": q, "upload_policy": policy, "never_upload": policy == "never",

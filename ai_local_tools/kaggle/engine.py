@@ -1,39 +1,48 @@
 """The Kaggle engine behind docs/kaggle-engine-interface.md.
 
 Merged in from the former standalone overflow lane (DECISIONS 0009,
-0011): quota gate, pre-push validators, kernel metadata, dataset cache
-helpers, job templates, and this engine. What is deliberately NOT here
-is a credential or a way to ask for one. Two runtime seams, both
-supplied from the owner's secure local config / credential store and
-never committed:
+0011) and reconciled with the live runner (0012): the kernel is
+``runner.py``, the one parameterized script proven live on Kaggle
+2026-12-11 (background on CPU, upscale on a T4; expand quality-failed
+and object-removal conditional, so neither is app-eligible). A run is
+that file verbatim plus a JOB_CONFIG and hash-pinned embedded inputs,
+assembled by ``dispatch.assemble_script`` -- the same path the manual
+run-folder builder uses, so the two cannot drift. The placeholder
+template and the manifest shape guessed for it are gone; this speaks
+the runner's real config and summary.json (``images``, not items).
+
+What is deliberately NOT here is a credential or a way to ask for one.
+One runtime seam remains, supplied from the owner's secure local
+config / credential store and never committed:
 
 - Auth: a callable that adds authentication to a prepared request
   (client.py). Used only for the read-only live quota snapshot.
 - Transport: the reviewed push/poll/pull helper, an object with
   ``push(job) -> remote_id``, ``status(remote_id) -> dict``,
   ``pull(remote_id, dest_dir) -> {"outputs": [{"name", "sha256"}]}``
-  and optionally ``cancel(remote_id)``. ``job`` carries the validated
-  script, private kernel metadata (when a kernel id is configured),
-  the upload-safe manifest, and the explicit file allowlist with local
-  paths for the transport's own reading — local paths never enter the
-  manifest or anything uploaded. The transport must upload exactly the
-  allowlist, read visibility back private (client.require_private),
-  and never log signed URLs or headers. See docs/kaggle.md.
+  and optionally ``cancel(remote_id)``. ``job`` carries the assembled
+  validated script, private kernel metadata (when a kernel id is
+  configured), the upload-safe manifest, the runner config, and the
+  explicit file allowlist with local paths for the transport's own
+  reading -- local paths never enter the manifest or anything
+  uploaded. The transport must upload exactly that, read visibility
+  back private (client.require_private), and never log signed URLs
+  or headers. See docs/kaggle.md.
 
 Config names a factory as ``"module:factory"`` under
 ``kaggle_transport`` / ``kaggle_auth`` (an owner-local module outside
 this repo), or tests inject ``_kaggle_transport`` / ``_kaggle_auth``
-directly. Until a transport AND the real consolidated kernel template
-are both present, dispatch refuses plainly and nothing uploads — code
-present is not live proof, and health() says exactly which piece is
-missing.
+directly. Until a transport is configured, dispatch refuses plainly
+and nothing uploads: the runner is live-proven, this app path through
+a transport is not yet, and health() says exactly that.
 
-Refusals are mechanical only: ineligible recipe, quota unknown or
-genuinely insufficient (gate_run, with margin, session cap and reset
-boundary), validator errors, a hash that does not match, a missing
-transport/template. Per-project never-upload is enforced by routing
-before a job ever reaches here. No content ceiling is coded in this
-repo; an owner policy hook may add its own rules outside it.
+Refusals are mechanical only: ineligible recipe, a size past the
+proven limit, quota unknown or genuinely insufficient (gate_run, with
+margin, session cap and reset boundary; CPU work spends no GPU
+quota), validator errors, a hash that does not match, a missing
+transport. Per-project never-upload is enforced by routing before a
+job ever reaches here. No content ceiling is coded in this repo; an
+owner policy hook may add its own rules outside it.
 """
 from __future__ import annotations
 
@@ -48,14 +57,28 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .. import routing
-from . import client
+from . import client, dispatch as run_dispatch, runner
 from .metadata import kernel_metadata
 from .quota import AcceleratorQuota, QuotaSnapshot, gate_run, parse_quota_response
 from .validate import check_kernel_metadata, errors, scan_secrets, validate_job
 
-BUNDLED_TEMPLATE = Path(__file__).resolve().parent / "templates" / "consolidated" / "job.py"
-PLACEHOLDER_MARK = "TEMPLATE_PLACEHOLDER = True"
-_TOOL_RECIPES = {"enhance": "faithful-enhance", "upscale": "upscale"}
+RUNNER_PATH = run_dispatch.RUNNER_PATH
+# App recipe -> runner tool. Only eligible recipes appear: expand
+# quality-failed live and object-removal is conditional (routing.KAGGLE),
+# and the runner's generation tools are not app recipes at all.
+_RECIPE_TOOLS = {"faithful-enhance": "enhance", "upscale": "upscale",
+                 "background": "background"}
+_TOOL_RECIPES = {tool: recipe for recipe, tool in _RECIPE_TOOLS.items()}
+# Proven upscale ceiling (2026-12-11): 3x / 5760px / 18.7 MP fit one T4;
+# 4x and 8192px are untested and may OOM, so Kaggle refuses past this
+# instead of spending quota to find out inside a user's job.
+MAX_KAGGLE_SCALE, MAX_KAGGLE_EDGE = 3.0, 5760
+
+
+def _past_proven_upscale(params):
+    params = params or {}
+    return (float(params.get("scale") or 2) > MAX_KAGGLE_SCALE
+            or int(params.get("longest_edge") or 0) > MAX_KAGGLE_EDGE)
 _STATUS = {"queued": "queued", "pending": "queued", "running": "running",
            "done": "done", "complete": "done", "completed": "done", "success": "done",
            "failed": "failed", "error": "failed", "cancelled": "failed", "canceled": "failed"}
@@ -88,43 +111,50 @@ def _upload_safe_params(params):
     return safe
 
 
-def render_kernel(script, job_id, recipe, params, frames, files, estimate, cfg):
-    """Inject one run into the consolidated kernel template, if that is
-    the template shape (``__MANIFEST_JSON__`` / ``__INPUTS_B64__``).
+def runner_config(job_id, recipe, params, frames, cfg):
+    """One app job as the live runner's real config (runner.validate_config).
 
-    The template stays clean and reusable; a run is data. Inputs are the
-    explicit allowlist only, renamed frame-0001 and so on, hash-checked
-    again inside the kernel; the manifest carries no local path and no
-    credential. Templates without the marks are returned unchanged (the
-    transport then uploads the file allowlist beside the script).
+    Params are filtered to the tool's own keys -- the app recipe carries
+    tool/label/size_policy-for-local and the runner refuses unknown keys
+    on purpose. Items are frame-0001 and so on; original names stay home.
     """
-    if "__MANIFEST_JSON__" not in script:
-        return script
-    stems = [Path(f["name"]).stem for f in frames]
-    manifest = {
-        "job_id": job_id,
-        "self_deadline_minutes": float(cfg.get("kaggle_self_deadline_minutes")
-                                       or max(30, estimate["estimated_seconds"] / 60 + 30)),
-        "inputs": {stem: {"bytes": Path(f["path"]).stat().st_size, "sha256": f["sha256"]}
-                   for stem, f in zip(stems, files)},
-        "items": [{"id": stem, "recipe": recipe, "input": stem, "params": params}
-                  for stem in stems]}
-    inputs_b64 = {stem: base64.b64encode(Path(f["path"]).read_bytes()).decode()
-                  for stem, f in zip(stems, files)}
-    return (script.replace("__MANIFEST_JSON__", json.dumps(manifest).replace("'", "\\u0027"))
-                  .replace("__INPUTS_B64__", json.dumps(inputs_b64)))
+    tool = _RECIPE_TOOLS[recipe]
+    known = runner.PARAM_DEFAULTS[tool]
+    clean = {k: v for k, v in dict(params or {}).items() if k in known}
+    config = {"job_id": job_id, "tool": tool, "params": clean,
+              "seed": int((params or {}).get("seed", 1234)),
+              "items": [{"name": Path(f["name"]).stem, "input": f["name"]}
+                        for f in frames]}
+    if cfg.get("kaggle_self_deadline_minutes"):
+        config["self_deadline_minutes"] = float(cfg["kaggle_self_deadline_minutes"])
+    try:
+        return runner.validate_config(config)
+    except ValueError as e:
+        raise KaggleRefused(f"runner refused this config: {e}. Nothing was uploaded.") from e
+
+
+def render_kernel(job_id, recipe, params, frames, files, cfg):
+    """(assembled script, runner config): runner.py verbatim plus this
+    run's JOB_CONFIG and the allowlisted frames, hash-pinned and renamed.
+    No local path or credential anywhere in it."""
+    config = runner_config(job_id, recipe, params, frames, cfg)
+    embedded = {}
+    for f in files:
+        data = Path(f["path"]).read_bytes()
+        embedded[f["name"]] = {"bytes": len(data), "sha256": f["sha256"],
+                               "b64": base64.b64encode(data).decode()}
+    return run_dispatch.assemble_script(config, embedded), config
 
 
 def outputs_from_summary(summary):
-    """Consolidated-kernel summary.json -> [{name, sha256}]. Extra files
-    (masks, inputs) ride along in the summary; the engine still requires
-    every expected frame output by name and hash."""
-    out = []
-    for item in (summary or {}).get("items") or []:
-        for o in item.get("outputs") or []:
-            if o.get("file"):
-                out.append({"name": str(o["file"]), "sha256": str(o.get("sha256") or "")})
-    return out
+    """The runner's summary.json -> [{name, sha256}]. Real shape, from the
+    live runs: ``images`` rows of {name, file, sha256, seconds, pixel QA},
+    plus ``errors`` and ``finished``. Extra files (background masks) are
+    named inside a row, never as an image; the engine still requires
+    every expected frame output by name and hash, so a summary with an
+    error row and a missing frame can never read as done."""
+    return [{"name": str(row["file"]), "sha256": str(row.get("sha256") or "")}
+            for row in (summary or {}).get("images") or [] if row.get("file")]
 
 
 class KaggleEngine:
@@ -152,27 +182,9 @@ class KaggleEngine:
                 self._auth = _factory(self.cfg["kaggle_auth"], self.cfg)
         return self._auth
 
-    def _template(self):
-        """(script text or None, is_placeholder). A configured local
-        template wins over the bundled one; its path is never reported."""
-        configured = self.cfg.get("kaggle_kernel_template")
-        path = Path(configured) if configured else BUNDLED_TEMPLATE
-        try:
-            text = path.read_text(encoding="utf-8")
-        except OSError:
-            return None, False
-        return text, PLACEHOLDER_MARK in text
-
     def _missing(self):
-        missing = []
-        script, placeholder = self._template()
-        if script is None:
-            missing.append("consolidated kernel template not readable")
-        elif placeholder:
-            missing.append("consolidated kernel template is still the marked placeholder")
-        if self._get_transport() is None:
-            missing.append("no reviewed push/poll/pull transport configured")
-        return missing
+        return ([] if self._get_transport() is not None
+                else ["no reviewed push/poll/pull transport configured"])
 
     def _now(self):
         fn = self.cfg.get("_kaggle_now")
@@ -185,12 +197,15 @@ class KaggleEngine:
         return {"engine": "kaggle", "ok": wired, "dispatch_wired": wired,
                 "token_configured": bool(self.cfg.get("kaggle_token_configured")
                                          or self._get_auth() or self._get_transport()),
-                "status": "code-present-live-untested",
-                "detail": ("Kaggle engine code present and dispatch wired; live proof "
-                           "is recorded in TIMELINE.md, never assumed." if wired else
-                           "Kaggle engine code present, live dispatch not wired yet: "
-                           + "; ".join(missing) + ". Kaggle jobs fail plainly and "
-                           "nothing uploads today.")}
+                "status": "runner-live-proven-app-transport-untested",
+                "kernel": runner.KERNEL_SLUG,
+                "detail": ("Kaggle runner live-proven (2026-12-11) and dispatch wired; "
+                           "this app path through the configured transport is proven "
+                           "only by a recorded run in TIMELINE.md, never assumed."
+                           if wired else
+                           "Kaggle runner live-proven (2026-12-11), live dispatch not "
+                           "wired yet: " + "; ".join(missing) + ". Kaggle jobs fail "
+                           "plainly and nothing uploads today.")}
 
     def _snapshot(self):
         """Live quota snapshot when one is readable, else None. Injected
@@ -213,14 +228,15 @@ class KaggleEngine:
         self._quota_cache = (time.monotonic(), snap)
         return snap, "live Kaggle quota API"
 
-    def quota(self, frames=0):
-        q = routing.quota(self.cfg, frames)
+    def quota(self, frames=0, recipe=None, params=None):
+        q = routing.quota(self.cfg, frames, recipe, params)
         snap, source = self._snapshot()
         if snap is not None and snap.gpu is not None:
             q["quota_hours_remaining"] = round(snap.gpu.remaining.total_seconds() / 3600, 3)
             q["weekly_quota_hours"] = round(snap.gpu.total_time_allowed.total_seconds() / 3600, 3)
             q["quota_source"] = source
-            q["enough"] = q["estimated_quota_hours"] <= q["quota_hours_remaining"]
+            if q["accelerator"] != "cpu":  # a CPU kernel spends no GPU quota
+                q["enough"] = q["estimated_quota_hours"] <= q["quota_hours_remaining"]
         elif q["quota_hours_remaining"] is not None:
             q["quota_source"] = "local config (not a live read)"
         else:
@@ -234,7 +250,11 @@ class KaggleEngine:
             return {"seconds": None, "quota": self.quota(0),
                     "detail": routing.eligibility(recipe)["reason"] if recipe
                               else "no Kaggle recipe for this tool yet"}
-        q = self.quota(1)
+        if recipe == "upscale" and _past_proven_upscale(params):
+            return {"seconds": None, "quota": self.quota(0, recipe),
+                    "detail": f"past the proven {MAX_KAGGLE_SCALE:g}x/{MAX_KAGGLE_EDGE}px; "
+                              "4x/8192px is untested and Kaggle dispatch refuses it"}
+        q = self.quota(1, recipe, params)
         return {"seconds": q["estimated_seconds"],
                 "detail": q["estimate_basis"], "quota": q}
 
@@ -271,10 +291,18 @@ class KaggleEngine:
         if missing:
             raise KaggleRefused("Kaggle live dispatch is not wired yet: " + "; ".join(missing)
                                 + ". Nothing was uploaded.")
-        script, _ = self._template()
-        issues = errors(validate_job(script, {"accelerator": "gpu"}))
+        tool = _RECIPE_TOOLS[recipe]
+        accelerator = runner.TOOLS[tool]["accelerator"]
+        params = dict(manifest.get("params") or {})
+        if recipe == "upscale" and _past_proven_upscale(params):
+            raise KaggleRefused(
+                f"Kaggle upscale is proven to {MAX_KAGGLE_SCALE:g}x / {MAX_KAGGLE_EDGE}px "
+                "(18.7 MP, one T4, 2026-12-11); 4x/8192px is untested and may OOM, so "
+                "this stays local or comes down a size. Nothing was uploaded.")
+        script = RUNNER_PATH.read_text(encoding="utf-8")
+        issues = errors(validate_job(script, {"accelerator": accelerator}))
         if issues:
-            raise KaggleRefused("Kernel template failed the pre-push validator ("
+            raise KaggleRefused("Runner failed the pre-push validator ("
                                 + "; ".join(f"{i.code} line {i.line}" for i in issues)
                                 + "). Nothing was uploaded.")
 
@@ -302,14 +330,14 @@ class KaggleEngine:
                                 "Nothing was uploaded.")
 
         # Real quota, re-checked here, whatever routing estimated earlier.
-        q = self.quota(len(frames))
+        q = self.quota(len(frames), recipe, params)
         snap, _ = self._snapshot()
         if snap is None and q["quota_hours_remaining"] is not None:
             total = timedelta(hours=q["weekly_quota_hours"])
             snap = QuotaSnapshot(None, AcceleratorQuota(
                 total - timedelta(hours=q["quota_hours_remaining"]), timedelta(0), total), None)
         decision = gate_run(
-            "gpu", timedelta(seconds=q["estimated_seconds"]), snap, now=self._now(),
+            accelerator, timedelta(seconds=q["estimated_seconds"]), snap, now=self._now(),
             safety_margin=timedelta(minutes=float(self.cfg.get("kaggle_quota_safety_minutes", 30))))
         if not decision.allowed:
             raise KaggleRefused("Kaggle quota gate refused: " + "; ".join(decision.reasons)
@@ -319,9 +347,15 @@ class KaggleEngine:
 
         metadata = None
         if self.cfg.get("kaggle_kernel_id"):
+            if not self.cfg.get("kaggle_enable_internet"):
+                raise KaggleRefused(
+                    "the runner downloads its pinned, hash-verified models, so the "
+                    "kernel needs internet: set kaggle_enable_internet in local config, "
+                    "out loud. Nothing was uploaded.")
             metadata = kernel_metadata(
-                self.cfg["kaggle_kernel_id"], self.cfg.get("kaggle_kernel_title", "ai-local-tools"),
-                accelerator="gpu", is_private=True,
+                self.cfg["kaggle_kernel_id"],
+                self.cfg.get("kaggle_kernel_title", runner.KERNEL_SLUG),
+                code_file="image_job.py", accelerator=accelerator, is_private=True,
                 enable_internet=bool(self.cfg.get("kaggle_enable_internet")),
                 dataset_sources=list(self.cfg.get("kaggle_dataset_sources") or []))
             bad = check_kernel_metadata(metadata,
@@ -340,17 +374,18 @@ class KaggleEngine:
             if record.get("status") in ("queued", "running", "done"):
                 return job_id  # idempotent: same work never spends quota twice
 
-        rendered = render_kernel(script, job_id, recipe, upload_manifest["params"],
-                                 upload_frames, files, q, self.cfg)
-        limit = int(self.cfg.get("kaggle_max_script_bytes", 1_000_000))
-        if rendered is not script and len(rendered.encode()) > limit:
+        rendered, config = render_kernel(job_id, recipe, upload_manifest["params"],
+                                         upload_frames, files, self.cfg)
+        limit = int(self.cfg.get("kaggle_max_script_bytes", run_dispatch.MAX_SCRIPT_BYTES))
+        if len(rendered.encode()) > limit:
             raise KaggleRefused(
                 f"rendered kernel is {len(rendered.encode())} bytes, over the {limit}-byte "
                 "script gate: embedded inputs suit a few small frames, and the private "
                 "dataset route for large batches is not built yet. Nothing was uploaded.")
         remote_id = self._get_transport().push(
-            {"job_id": job_id, "code_file": "job.py", "script": rendered,
+            {"job_id": job_id, "code_file": "image_job.py", "script": rendered,
              "metadata": metadata, "manifest": upload_manifest, "files": files,
+             "runner_config": config, "accelerator": accelerator,
              "quota_estimate": q})
         self._current_remote = str(remote_id)
         self._save({"job_id": job_id, "remote_id": str(remote_id), "status": "queued",
@@ -439,7 +474,7 @@ class KaggleEngine:
             {"asset_id": None, "rel_path": source.name,
              "sha256": client.sha256_file(source) if source.is_file() else None,
              "path": str(source)}],
-            "quota_estimate": self.quota(1)})
+            "quota_estimate": self.quota(1, recipe, params)})
         sleep = self.cfg.get("_kaggle_sleep") or time.sleep
         deadline = time.monotonic() + float(self.cfg.get("kaggle_timeout_seconds", 4 * 3600))
         while True:

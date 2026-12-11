@@ -1,0 +1,15 @@
+{
+ "job_id": "expand-test-01",
+ "tool": "expand",
+ "params": {
+  "direction": "sides",
+  "amount_pct": 25
+ },
+ "items": [
+  {
+   "name": "scene-a-wide",
+   "input": "scene-a.jpg",
+   "seed": 41
+  }
+ ]
+}

@@ -13,7 +13,7 @@ DEFAULTS = {
     "gpu_busy_queue_length": 1, "kaggle_weekly_quota_hours": 30,
     "kaggle_quota_hours_remaining": None, "kaggle_planning_seconds_per_frame": 40,
     "kaggle_session_overhead_minutes": 3.6, "kaggle_token_configured": False,
-    "kaggle_quota_safety_minutes": 30, "kaggle_kernel_template": "",
+    "kaggle_quota_safety_minutes": 30,
     "kaggle_transport": "", "kaggle_auth": "", "kaggle_kernel_id": "",
     "kaggle_enable_internet": False,
 }
