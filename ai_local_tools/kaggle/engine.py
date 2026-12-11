@@ -34,7 +34,10 @@ Config names a factory as ``"module:factory"`` under
 this repo), or tests inject ``_kaggle_transport`` / ``_kaggle_auth``
 directly. Until a transport is configured, dispatch refuses plainly
 and nothing uploads: the runner is live-proven, this app path through
-a transport is not yet, and health() says exactly that.
+a transport is not yet, and health() says exactly that. (The app path
+was proven for the background recipe on 2026-12-11 once the owner's
+transport was configured — TIMELINE.md; GPU recipes through the app
+remain untested.)
 
 Refusals are mechanical only: ineligible recipe, a size past the
 proven limit, quota unknown or genuinely insufficient (gate_run, with
@@ -200,7 +203,7 @@ class KaggleEngine:
         return {"engine": "kaggle", "ok": wired, "dispatch_wired": wired,
                 "token_configured": bool(self.cfg.get("kaggle_token_configured")
                                          or self._get_auth() or self._get_transport()),
-                "status": "runner-live-proven-app-transport-untested",
+                "status": "runner-live-proven-app-path-proven-background",
                 "kernel": runner.KERNEL_SLUG,
                 "detail": ("Kaggle runner live-proven (2026-12-11) and dispatch wired; "
                            "this app path through the configured transport is proven "

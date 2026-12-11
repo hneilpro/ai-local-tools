@@ -7,10 +7,11 @@ gate, pre-push validators, kernel metadata, dataset cache helpers, the
 one runner kernel, its run-folder builder, and the engine behind
 [kaggle-engine-interface.md](kaggle-engine-interface.md). Stdlib only; the
 app never imports torch. Status, honestly: **the runner is live-proven on
-Kaggle (2026-12-11); this app's path through a configured transport is
-not yet.** `health()` names the missing piece; until the transport seam is
-present every Kaggle job fails plainly and nothing uploads. No
-authenticated call has been made through this package. Platform limits and
+Kaggle (2026-12-11), and the app path through a configured transport is
+proven for the background recipe** (one recorded end-to-end app run,
+DECISIONS 0014 / TIMELINE). Without a configured transport every Kaggle
+job still fails plainly and nothing uploads; GPU recipes through the app
+remain untested. Platform limits and
 reset math: [kaggle-playbook.md](kaggle-playbook.md).
 
 ## The one runner
@@ -84,23 +85,16 @@ downloads pinned models, so a configured kernel needs
 `kaggle_enable_internet` set in local config, out loud — dispatch refuses
 without it instead of failing inside a paid session.
 
-Where that stands, exactly (DECISIONS 0014, inspected, no live attempt):
-the missing piece is an owner-local `kaggle_transport` module:factory
-(push/status/pull) plus `kaggle_kernel_id` and `kaggle_enable_internet`
-in local config; the engine job already carries script, metadata,
-manifest, files and config. A reviewed helper outside this repo already
-does push/poll/pull through a secure surrogate, token never here — but
-its job loader hard-requires a legacy `sfw_attestation=true` manifest
-field, and this seam deliberately asserts no attestation (above,
-dispatch.py, and a test) and carries no submitter-provided field for one.
-Wiring it today would require auto-asserting an attestation in an
-adapter or bypassing the reviewed helper's gate; both are refused. One
-decision is the owner's: remove the legacy check in his local helper
-(already noted there as pending removal; the railguard is separate) OR
-add a submitter-provided attestation field to the app seam, never
-defaulted. Then the adapter is a thin local module and one CPU
-background run through the app can be recorded. Until then health stays
-generic, nothing uploads, and the app path is not claimed proven.
+Where that stands, exactly (DECISIONS 0014, resolved 2026-12-11): the
+owner removed the legacy `sfw_attestation` check from his local helper
+on his own word (content safety stays with his separate railguard), and
+an owner-local `kaggle_transport` module:factory (push/status/pull)
+plus `kaggle_kernel_id` and `kaggle_enable_internet` are configured in
+local config, wrapping that helper — token never here, auth only
+through the secure credential route. One CPU background run through
+the app API is recorded in TIMELINE.md: done in 68.0s, hash-verified,
+zero GPU quota. No adapter auto-signs anything; the seam asserts no
+attestation, as before.
 
 ## Quota, rates, eligibility
 

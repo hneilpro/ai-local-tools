@@ -4,7 +4,7 @@ Newest on top. Raw output in `_logs/`; curated critique in `_history/`.
 ## Unreleased
 ### Added
 - GPU spike pending: ComfyUI version/nodes, model hashes, one timed frame, look check, BiRefNet, edit templates. Nothing GPU is claimed until then.
-- Kaggle app-path proof pending on one owner decision (DECISIONS 0014): the reviewed local helper hard-requires a legacy `sfw_attestation=true` field this seam deliberately never asserts — remove that check locally or add a submitter-provided field, never an adapter that auto-signs or bypasses the gate. Then a thin local transport adapter and one real CPU background dispatch/poll/pull through the app, hashes and cost recorded here. The runner itself is live-proven (below); expand and object removal wait for a real inpaint/edit model (Klein failed both ways, 0013), locally proven first.
+- Kaggle app path PROVEN 2026-12-11 (DECISIONS 0014 resolved): owner removed the legacy attestation check from his local helper by decision, a thin owner-local transport adapter (outside this repo) wraps that helper through the secure credential route, and one real run went through the app API end to end — background recipe, CPU kernel, zero GPU quota, synthetic test image, run 1 done in 68.0s, output 256x256 with alpha, 70.39% transparent, sha256 verified in the app record and on disk, routing reason recorded ("Kaggle — you chose it"). Live quota read through the same route: 22.93 GPU h remaining at dispatch. Expand and object removal still wait for a real inpaint/edit model (Klein failed both ways, 0013), locally proven first.
 
 ## 2026-12-11
 ### Added
