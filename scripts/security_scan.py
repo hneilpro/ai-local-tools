@@ -57,20 +57,34 @@ def _bad_name(rel):
         return "local config/credentials must never be tracked"
     return None
 
+def _index():
+    out = subprocess.run(["git", "ls-files", "-s"], cwd=ROOT, capture_output=True, text=True).stdout
+    return {l.split("\t", 1)[1]: l.split(" ", 1)[0] for l in out.splitlines() if "\t" in l}
+
 def scan(files=None):
-    problems = []
+    problems, staged = [], _index()
     for rel in files if files is not None else tracked():
         p = ROOT / rel
         bad = _bad_name(rel)
         if bad: problems.append(f"{rel}: {bad}")
-        if rel in SKIP or not p.is_file(): continue
-        if p.is_symlink():
+        if rel in SKIP: continue
+        if staged.get(rel) == "120000":
             problems.append(f"{rel}: symlink in a text-only repo"); continue
-        if p.stat().st_size > MAX_BYTES:
-            problems.append(f"{rel}: oversized file ({p.stat().st_size} bytes); text-only repo, refusing to skip it")
+        if rel in staged:
+            # Scan what will actually be committed, not the worktree: stage a
+            # secret, clean the file, and a worktree scan waves it through.
+            raw = subprocess.run(["git", "show", f":{rel}"], cwd=ROOT, capture_output=True).stdout
+        elif p.is_symlink():
+            problems.append(f"{rel}: symlink in a text-only repo"); continue
+        elif p.is_file():
+            raw = p.read_bytes()
+        else:
             continue
-        try: text = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError): problems.append(f"{rel}: binary file in a text-only repo"); continue
+        if len(raw) > MAX_BYTES:
+            problems.append(f"{rel}: oversized file ({len(raw)} bytes); text-only repo, refusing to skip it")
+            continue
+        try: text = raw.decode("utf-8")
+        except UnicodeDecodeError: problems.append(f"{rel}: binary file in a text-only repo"); continue
         if "\x00" in text: problems.append(f"{rel}: binary file in a text-only repo"); continue
         for name, rx in PATTERNS:
             for m in rx.finditer(text):
