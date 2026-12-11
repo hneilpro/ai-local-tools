@@ -83,8 +83,9 @@ def create_app(cfg=None, start_worker=True):
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    def home(project: int = None, q: str = "", status: str = "", error: str = "", notice: str = ""):
-        return ui.library(store, project, q, status, error, notice)
+    def home(project: int = None, q: str = "", status: str = "", error: str = "", notice: str = "",
+             recipe: str = "", routing: str = ""):
+        return ui.library(store, project, q, status, error, notice, recipe, routing)
     @app.get("/assets/{asset_id}", response_class=HTMLResponse, include_in_schema=False)
     def asset(asset_id: int): return ui.compare(store, asset_id)
     @app.get("/assets/{asset_id}/mask", response_class=HTMLResponse, include_in_schema=False)

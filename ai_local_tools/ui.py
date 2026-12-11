@@ -13,6 +13,9 @@ def eta_text(seconds):
     if not seconds: return "—"
     s = round(seconds)
     return "under a minute" if s < 45 else f"{s}s" if s < 90 else f"{round(s/60)} min" if s < 5400 else f"{s/3600:.1f} h"
+def rate_text(seconds):
+    if not seconds: return ""
+    return "under a second" if seconds < 1 else eta_text(seconds)
 ICONS = {
  "enhance": '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/>',
  "upscale": '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
@@ -40,7 +43,7 @@ def routing_bar(store):
     btns = "".join(f'<button name=mode value={m} class="{"primary" if m == mode else ""}" aria-pressed="{"true" if m == mode else "false"}">{t}</button>'
                    for m, t in (("auto","Auto"),("local","Local only"),("kaggle","Kaggle only")))
     return f"""<div class=routebar><form method=post action=/api/v1/routing class=segmented aria-label="Where jobs run">
-<span class="small muted">Run jobs</span>{btns}</form>
+<span class="small muted rb-label">Run jobs</span>{btns}</form>
 <span class=status><span class="dot {dot}"></span>{e(gpu_text)}</span>
 <span class="small muted">{e(quota_text)} · resets Sat 00:00 UTC</span></div>"""
 
@@ -76,13 +79,15 @@ def asset_status(store, asset_id):
     r = store.one("SELECT status FROM runs WHERE asset_id=? ORDER BY id DESC", (asset_id,))
     return r["status"] if r else "original"
 
-def tool_cards():
+def tool_cards(selected=None):
     def card(value, key, title, desc, opts, checked=""):
+        checked = "checked" if value == selected else ""
         return f"""<label class=tool><h3><input type=radio name=recipe value="{value}" {checked}> {icon(key)} {title}</h3>
 <p>{desc}<br><span class=mono>{e(TOOL_STATUS[value])}</span></p><span class=opts>{opts}</span></label>"""
+    if selected not in TOOL_STATUS: selected = "faithful-enhance"
     return "".join([
      card("faithful-enhance","enhance","Make it cleaner","Same size, same look — compression mush cleaned, detail back. The faithful one.",
-       '<label>Size<select name=enhance_size><option value=same>Same size (recommended)</option><option value=keep_2x>Keep 2x native</option></select></label>', "checked"),
+       '<label>Size<select name=enhance_size><option value=same>Same size (recommended)</option><option value=keep_2x>Keep 2x native</option></select></label>', "checked" if selected == "faithful-enhance" else ""),
      card("upscale","upscale","Make it bigger","Genuinely bigger, not a blurry stretch.",
        '<label>Target<select name=upscale_scale><option value=2>2x</option><option value=3>3x</option><option value=4>4x</option></select></label>'
        '<label>or longest edge px<input name=upscale_edge type=number min=0 placeholder="e.g. 3840"></label>'),
@@ -118,12 +123,12 @@ def kaggle_why():
     return ('<details class=kaggle-why><summary>What can run on Kaggle, and why</summary>'
             f'<ul class=small>{rows}</ul></details>')
 
-def library(store, project_id=None, query="", status="", error="", notice=""):
+def library(store, project_id=None, query="", status="", error="", notice="", recipe="", routing_pick=""):
     projects = store.q("SELECT * FROM projects ORDER BY name")
     if not projects:
         body = f"""{msg(error,notice)}<div class=top><div><h1>Library</h1>
 <p class=muted>Enhance, upscale, cut out backgrounds, expand, clean up — tracked, resumable, local.</p></div></div>
-<div class=empty><h2>Start with a project</h2><p>Create one on the left, then drag in single images<br>
+<div class=empty><h2>Start with a project</h2><p>Create one first, then drag in single images<br>
 or point it at a whole folder. Originals are never modified.</p></div>
 <section style="margin-top:32px"><h2 style="margin-bottom:4px">The tools</h2><p class="muted small" style="margin-bottom:16px">Preview only — create a project above and these switch on.</p><fieldset disabled style="border:0;padding:0;margin:0;opacity:.65"><div class=tools>{tool_cards()}</div></fieldset></section>"""
         return shell(store, "Library", body)
@@ -150,7 +155,7 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <br>{e(kaggle_note(store))}</p></div>"""
     cards = "".join(f"""<article class=card><a href=/assets/{a['id']}>
 <img src=/thumb/{a['id']} alt="{e(a['rel_path'])}" width=380 height=238 loading=lazy>
-<span class=meta><span class=name>{e(a['rel_path'].split('/')[-1])}</span>
+<span class=meta><span class=name title="{e(a['rel_path'])}">{e(a['rel_path'].split('/')[-1])}</span>
 <span class="small muted">{e(a['coll'] or 'Loose images')} · {a['width']}×{a['height']}</span>
 <span class=status><span class="dot {s}"></span>{s}</span></span></a></article>""" for a, s in shown)
     body = f"""{msg(error,notice)}
@@ -158,7 +163,8 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <p class=muted>{done} / {len(rows)} finished · originals never modified</p>
 <div class=bar role=progressbar aria-valuenow={pct} aria-valuemin=0 aria-valuemax=100><i style="width:{pct}%"></i></div></div>
 <div class=row><span class=pill>Queue <b>{st['runs'].get('queued',0)}</b></span>
-<span class=pill>Time left <b>{eta_text(st['eta_seconds'])}</b></span></div></div>
+{('<span class=pill>Queue <b>paused</b></span>' if st['paused'] and st['runs'].get('queued',0)
+  else '<span class=pill>Time left <b>'+eta_text(st['eta_seconds'])+'</b></span>')}</div></div>
 <section class=drop data-drop data-project={pid}>
 <h2>Add images — singles or whole folders</h2>
 <p class=muted style="margin:8px 0 16px">Drag images or a folder anywhere onto this panel, pick them, or import a folder in place (nothing is moved).</p>
@@ -181,16 +187,16 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <p class="muted small" style="margin-bottom:16px">Runs on every image shown below. Finished work is recognised by hash and never redone. Object removal: open an image and paint the mask.</p>
 <form method=post action=/api/v1/queue><input type=hidden name=project_id value={pid}>
 <input type=hidden name=q value="{e(query)}"><input type=hidden name=status value="{e(status)}">
-<div class=tools>{tool_cards()}</div>
+<div class=tools>{tool_cards(recipe)}</div>
 <div class=row style="margin-top:16px"><button class=primary{' disabled' if not shown else ''}>Queue {len(shown)} image(s)</button>
 <label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=chain_enhance value=1 style="min-height:auto">
 Chain: enhance first, then this tool</label></div>
 <fieldset class=job-route style="border:1px solid var(--color-border);border-radius:14px;padding:16px;margin-top:16px">
 <legend class=small>This job only</legend><div class=row>
-<label><input type=radio name=routing value="" checked style="min-height:auto"> Use the switch above ({e(routing.global_mode(store))})</label>
-<label><input type=radio name=routing value=auto style="min-height:auto"> Auto</label>
-<label><input type=radio name=routing value=local style="min-height:auto"> Local only</label>
-<label><input type=radio name=routing value=kaggle style="min-height:auto" {'disabled' if policy=='never' else ''}> Kaggle only</label>
+<label><input type=radio name=routing value="" {'checked' if routing_pick not in ('auto','local','kaggle') else ''} style="min-height:auto"> Use the switch above ({e(routing.global_mode(store))})</label>
+<label><input type=radio name=routing value=auto {'checked' if routing_pick=='auto' else ''} style="min-height:auto"> Auto</label>
+<label><input type=radio name=routing value=local {'checked' if routing_pick=='local' else ''} style="min-height:auto"> Local only</label>
+<label><input type=radio name=routing value=kaggle {'checked' if routing_pick=='kaggle' else ''} style="min-height:auto" {'disabled' if policy=='never' else ''}> Kaggle only</label>
 <label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=queue_anyway value=1 style="min-height:auto"> Queue locally even if busy</label>
 </div><p class="small muted" style="margin-top:8px">Mock is separate test/dev only, set in local config — a routing choice here means real local or Kaggle routing.</p>
 </fieldset></form></section>
@@ -247,7 +253,7 @@ def compare(store, asset_id, error="", notice=""):
  {'<span class=muted small>'+str(r['ow'])+'×'+str(r['oh'])+'</span>' if r['oid'] else ''}</div>
 <details><summary>Detail for run {r['id']}</summary><div class=log>{e(r['error'] or 'No errors. Attempts: '+str(r['attempts'])+'. Queued '+str(r['queued_at'])+'.')}</div></details></div>"""
         for r in runs) or '<p class=muted>Nothing has run on this image yet.</p>'
-    body = f"""{msg(error,notice)}<div class=top><div><p class="small muted"><a href="/?project={a['project_id']}">{e(a['pname'])}</a> /</p>
+    body = f"""{msg(error,notice)}<div class=top><div><p class="small muted"><a class=crumb href="/?project={a['project_id']}">{e(a['pname'])}</a> /</p>
 <h1>{e(a['rel_path'])}</h1><p class=muted>Original {a['width']}×{a['height']} · {round(a['bytes']/1024)} KB · sha256 {a['sha256'][:12]}… · never modified</p></div>
 <a class=btn href=/assets/{a['id']}/mask>Paint object-removal mask</a></div>
 <section>{viewer}</section>
@@ -327,7 +333,8 @@ def queue_page(store, error="", notice=""):
     busy = st['runs'].get('queued',0) or st['runs'].get('running',0)
     body = f"""{msg(error,notice)}<div data-live></div><div class=top><div><h1>Queue</h1>
 <p class=muted>{'Paused — nothing new will start.' if st['paused'] else 'Running on demand. Crash or restart simply resumes.'}
-{' Measured '+str(st['measured_seconds_per_image'])+'s per image, about '+eta_text(st['eta_seconds'])+' left — safe to walk away.' if st['eta_seconds'] else ''}</p></div>
+{(' Measured '+rate_text(st['measured_seconds_per_image'])+' per image.' if st['paused'] and st['measured_seconds_per_image'] else
+  ' Measured '+rate_text(st['measured_seconds_per_image'])+' per image, about '+eta_text(st['eta_seconds'])+' left — safe to walk away.' if st['eta_seconds'] else '')}</p></div>
 <div class=row>
 {('<form method=post action=/api/v1/queue/resume><button class=primary>Resume queue</button></form>' if st['paused']
   else f"<span class=pill>{'Running by itself' if busy else 'Idle — starts by itself'}</span>" + '<form method=post action=/api/v1/queue/pause><button>Pause</button></form>')}</div></div>
@@ -370,7 +377,7 @@ def duplicates_page(store, groups, project_id=None):
     blocks = ""
     for i, g in enumerate(groups, 1):
         cards = "".join(f"""<article class=card><a href=/assets/{a['id']}><img src=/thumb/{a['id']} alt="{e(a['rel_path'])}" width=380 height=238>
-<span class=meta><span class=name>{e(a['rel_path'])}</span><span class="small muted">{a['width']}×{a['height']} · difference {d}</span></span></a></article>"""
+<span class=meta><span class=name title="{e(a['rel_path'])}">{e(a['rel_path'])}</span><span class="small muted">{a['width']}×{a['height']} · difference {d}</span></span></a></article>"""
                         for a, d in g)
         blocks += f'<section><h2 style="margin-bottom:12px">Group {i} <span class=muted>({len(g)} near-duplicates)</span></h2><div class=grid>{cards}</div></section>'
     body = f"""<div class=top><div><h1>Near-duplicates</h1>

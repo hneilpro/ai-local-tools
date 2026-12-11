@@ -234,7 +234,8 @@ def make_router(store):
                                "chain_local_only": " Queue the chain locally below."}.get(
                                    dec["code"], " Pick Kaggle or queue locally anyway below.")
                         return RedirectResponse("/?" + urlencode({"project": pid2, "error":
-                            dec["reason"] + nxt}), status_code=303)
+                            dec["reason"] + nxt, "recipe": recipe,
+                            "routing": requested or ""}), status_code=303)
                     raise ApiError(dec["code"], dec["reason"],
                         "See error.guidance for the exact Kaggle and local payloads, quota, and policy.",
                         409, guidance=routing.guidance(dec, clean))
