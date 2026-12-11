@@ -107,18 +107,28 @@ def next_reset(now=None):
     reset = (now + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
     return reset + timedelta(days=7) if reset <= now else reset
 
+# Measured, not allowed for: SeedVR2 INT8 on a Kaggle T4 ran ~36-40s per
+# frame after ~3.6 min of session setup in the owner's live runs of
+# 2026-12-11 (docs/kaggle.md). The slow end is the planning number, and
+# only for the recipes that earned it (faithful-enhance, upscale); a new
+# eligible recipe brings its own measured rate or says unknown.
+MEASURED_SECONDS_PER_FRAME = 40
+MEASURED_SETUP_MINUTES = 3.6
+
 def quota(cfg, frames=0):
-    per = float(cfg.get("kaggle_planning_seconds_per_frame", 120))
-    overhead = float(cfg.get("kaggle_session_overhead_minutes", 10))
-    est = round((frames * per + (overhead * 60 if frames else 0)) / 3600, 2) if frames else 0.0
+    per = float(cfg.get("kaggle_planning_seconds_per_frame", MEASURED_SECONDS_PER_FRAME))
+    overhead = float(cfg.get("kaggle_session_overhead_minutes", MEASURED_SETUP_MINUTES))
+    seconds = frames * per + (overhead * 60 if frames else 0)
+    est = round(seconds / 3600, 2) if frames else 0.0
     remaining = cfg.get("kaggle_quota_hours_remaining")
-    return {"frames": frames, "estimated_quota_hours": est,
+    return {"frames": frames, "estimated_quota_hours": est, "estimated_seconds": round(seconds, 1),
             "quota_hours_remaining": float(remaining) if remaining is not None else None,
             "weekly_quota_hours": float(cfg.get("kaggle_weekly_quota_hours", 30)),
             "reset_at_utc": next_reset().isoformat(),
             "reset_note": "Saturday 00:00 UTC; unused hours do not roll over",
-            "estimate_basis": f"planning allowance {int(per)}s/frame + {int(overhead)} min session overhead, "
-                              "not a measured rate; the Kaggle engine re-checks real quota before dispatch",
+            "estimate_basis": f"measured SeedVR2 on a T4: ~36-40s/frame ({per:g}s used) + "
+                              f"~{overhead:g} min session setup (live runs 2026-12-11, docs/kaggle.md); "
+                              "the Kaggle engine re-checks real quota before dispatch",
             "enough": None if remaining is None else est <= float(remaining)}
 
 def policy_of(project):

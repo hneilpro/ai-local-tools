@@ -28,3 +28,5 @@ Permanent IDs; removed rows stay, marked Removed.
 | F-022 | GPU busy detection (VRAM, occupants, ComfyUI queue), honest unknown; Auto overflow | 2026-12-11 | DECISIONS 0009 | Busy/free/unknown tests; busy+allowed routes Kaggle | Yes |
 | F-023 | Per-project upload policy ask/allow/never; never beats job and global; per-job override | 2026-12-11 | DECISIONS 0009 | Precedence tests; never-upload 409 | Yes |
 | F-024 | Kaggle eligibility, quota estimate, 409 guidance payload, run reason, internal engine seam | 2026-12-11 | DECISIONS 0009 | Capabilities/dry-run/409 tests; fake package test | Yes |
+| F-025 | Internal Kaggle package: quota gate, validators, metadata, dataset cache, templates, measured rates | 2026-12-11 | DECISIONS 0011 | Ported unit tests; quota estimate 0.39 h/30 frames | Yes |
+| F-026 | Kaggle engine contract: health/quota/estimate/dispatch/poll/pull_verify/run/cancel, template + transport seams, hash-verified landing | 2026-12-11 | DECISIONS 0011 | Fake-transport contract tests; unwired health names the missing seam | Yes |

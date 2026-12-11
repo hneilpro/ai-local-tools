@@ -74,7 +74,8 @@ def capabilities(store):
     return {"name": "AI Local Tools", "api_version": "v1", "tools": tools,
             "engines": [{"name": "mock", "detail": "deterministic Pillow, no AI model"},
                         {"name": "local", "detail": "ComfyUI SeedVR2 + BiRefNet subprocess + edit graph templates"},
-                        {"name": "kaggle", "detail": "internal ai_local_tools.kaggle package; routing live, engine not installed yet"},
+                        {"name": "kaggle", "detail": "internal ai_local_tools.kaggle package (quota gate, validators, templates); "
+                                     "routing.kaggle_adapter says whether live dispatch is wired"},
                         {"name": "auto", "detail": "local GPU first, Kaggle when busy (allowed, eligible projects only)"}],
             "routing": routing.status(store),
             "active_engine": store.cfg.get("engine", "mock"),

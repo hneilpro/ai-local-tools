@@ -11,8 +11,11 @@ DEFAULTS = {
     "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors",
     "routing_mode": "auto", "gpu_label": "local GPU", "gpu_busy_vram_gb": 4,
     "gpu_busy_queue_length": 1, "kaggle_weekly_quota_hours": 30,
-    "kaggle_quota_hours_remaining": None, "kaggle_planning_seconds_per_frame": 120,
-    "kaggle_session_overhead_minutes": 10, "kaggle_token_configured": False,
+    "kaggle_quota_hours_remaining": None, "kaggle_planning_seconds_per_frame": 40,
+    "kaggle_session_overhead_minutes": 3.6, "kaggle_token_configured": False,
+    "kaggle_quota_safety_minutes": 30, "kaggle_kernel_template": "",
+    "kaggle_transport": "", "kaggle_auth": "", "kaggle_kernel_id": "",
+    "kaggle_enable_internet": False,
 }
 
 def load_config(path=None):

@@ -13,5 +13,7 @@ dependencies = ["fastapi>=0.167,<0.168","uvicorn>=0.56,<0.57","python-multipart>
 ai-local-tools = "ai_local_tools.cli:main"
 [tool.setuptools.packages.find]
 include = ["ai_local_tools*"]
+[tool.setuptools.package-data]
+ai_local_tools = ["static/*", "migrations/*", "kaggle/templates/*/*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]

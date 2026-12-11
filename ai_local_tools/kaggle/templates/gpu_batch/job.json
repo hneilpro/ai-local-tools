@@ -1,0 +1,6 @@
+{
+  "accelerator": "gpu",
+  "code_file": "job.py",
+  "estimated_hours": 4,
+  "estimated_output_gb": 5
+}

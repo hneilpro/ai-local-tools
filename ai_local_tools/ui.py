@@ -25,6 +25,11 @@ ICONS = {
 }
 def icon(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[k]}</svg>'
 
+def kaggle_note(store):
+    """The engine's own words, so the page can never claim more than health()."""
+    from .engines import KaggleEngine
+    return KaggleEngine(store.cfg).health()["detail"]
+
 def routing_bar(store):
     st = routing.status(store); gpu, q, mode = st["gpu"], st["quota"], st["mode"]
     label = store.cfg.get("gpu_label", "local GPU")
@@ -127,10 +132,10 @@ or point it at a whole folder. Originals are never modified.</p></div>
         left = f"{q['quota_hours_remaining']:g} h left this week" if q["quota_hours_remaining"] is not None else "quota left not read yet"
         busy_note = f"""<div class=route-note role=status><h2>{e(glabel)} busy — run on Kaggle free quota instead?</h2>
 <p class=muted style="margin-top:8px">{e('; '.join(gpu.get('reasons') or ['GPU in use']))}. {len(shown)} image(s) is about
-<b>{q['estimated_quota_hours']:g} quota hours</b> ({e(left)}; planning allowance, not measured).
+<b>{q['estimated_quota_hours']:g} quota hours</b> ({e(left)}; measured SeedVR2 rate, docs/kaggle.md).
 <br>Eligible tools: Make it cleaner, Make it bigger. This project: <b>{e(policy_text)}</b>.
 {"Kaggle is off for this project." if policy == "never" else "Pick Kaggle for this job below, or leave Auto on." if policy == "allow" else "Auto will not upload it silently — pick Kaggle for this job below to say yes once."}
-<br>The Kaggle engine is not installed yet, so a Kaggle job queues honestly and uploads nothing today.</p></div>"""
+<br>{e(kaggle_note(store))}</p></div>"""
     cards = "".join(f"""<article class=card><a href=/assets/{a['id']}>
 <img src=/thumb/{a['id']} alt="{e(a['rel_path'])}" width=380 height=238 loading=lazy>
 <span class=meta><span class=name>{e(a['rel_path'].split('/')[-1])}</span>
@@ -371,7 +376,7 @@ def settings_page(store, health):
     body = f"""<div class=top><div><h1>Settings / GPU</h1>
 <p class=muted>On demand, 127.0.0.1 only, no login, no autostart. Port and paths live in local config, never in code.</p></div>
 <span class=pill>Engine <b>{e(store.cfg.get('engine','mock'))}</b></span></div>
-<section class=panel><h2>Routing</h2><p style="margin-top:8px">Current mode: <b>{e(routing.global_mode(store))}</b> — change it with the switch at the top of any page (one source of truth, saved). Auto tries this machine first and only overflows allowed, eligible projects. The Kaggle engine is not installed yet; nothing uploads today.</p></section>
+<section class=panel><h2>Routing</h2><p style="margin-top:8px">Current mode: <b>{e(routing.global_mode(store))}</b> — change it with the switch at the top of any page (one source of truth, saved). Auto tries this machine first and only overflows allowed, eligible projects. {e(kaggle_note(store))}</p></section>
 <section class=panel><h2>Engine status</h2>
 <p style="margin-top:8px">{'Working' if health.get('ok') else 'Not answering'} — {e(health.get('detail') or health.get('engine',''))}</p>
 <details><summary>Advanced: raw engine detail</summary><div class=log>{e(json.dumps(health, indent=2))}</div></details>

@@ -34,9 +34,12 @@ def test_probe_busy_free_unknown(cfg):
 
 def test_quota_estimate_and_reset():
     q = routing.quota({"kaggle_quota_hours_remaining": 20}, 30)
-    assert q["frames"] == 30 and q["estimated_quota_hours"] == 1.17 and q["enough"]
+    # Intentional change (DECISIONS 0011): measured SeedVR2 ~40s/frame +
+    # ~3.6 min setup replaces the 120s + 10 min planning allowance.
+    assert q["frames"] == 30 and q["estimated_quota_hours"] == 0.39 and q["enough"]
+    assert q["estimated_seconds"] == 1416.0
     assert q["weekly_quota_hours"] == 30 and q["reset_at_utc"].endswith("T00:00:00+00:00")
-    assert "not a measured rate" in q["estimate_basis"]
+    assert "measured SeedVR2" in q["estimate_basis"]
 
 def test_toggle_persistence_and_capabilities(client, cfg):
     assert client.post("/api/v1/routing", json={"mode": "kaggle"}).json()["mode"] == "kaggle"
@@ -57,7 +60,7 @@ def test_auto_busy_allowed_routes_kaggle_with_reason(client):
     run = r.json()["runs"][0]
     assert run["engine"] == "kaggle" and run["routing_reason"] == "Kaggle — 4090 busy"
     assert "Kaggle — 4090 busy" in client.get("/queue").text
-    # dispatch is a stub and says so; nothing is faked or uploaded
+    # engine code is present but live dispatch is unwired; nothing is faked
     client.store.run_all()
     failed = client.get(f"/api/v1/runs/{run['id']}").json()
     assert failed["status"] == "failed" and "Nothing was uploaded" in failed["error"]
@@ -102,14 +105,16 @@ def test_ineligible_and_cpu_and_ui_state(client):
     home = client.get(f"/?project={client.pid}").text
     for text in ("Run jobs", "Auto", "Local only", "Kaggle only", "4090 busy",
                  "run on Kaggle free quota instead?", "Ask before any upload",
-                 "This job only", "quota hours", "not installed yet"):
+                 "This job only", "quota hours", "live dispatch not wired yet"):
         assert text in home, text
 
 def test_kaggle_seam_fake_package(cfg, tmp_path):
     import types
     from ai_local_tools.engines import KaggleEngine
     from PIL import Image
-    assert KaggleEngine(cfg).health()["installed"] is False
+    # Intentional change (DECISIONS 0011): the package landed, unwired.
+    real = KaggleEngine(cfg).health()
+    assert real["installed"] is True and real["dispatch_wired"] is False and real["ok"] is False
     class Fake:
         def __init__(self, cfg): pass
         def health(self): return {"engine": "kaggle", "ok": True, "dispatch_wired": True}
