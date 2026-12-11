@@ -1,0 +1,13 @@
+CREATE TABLE projects(id INTEGER PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'folder',adapter TEXT NOT NULL DEFAULT 'folder',config_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL);
+CREATE TABLE collections(id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id),parent_id INTEGER,name TEXT NOT NULL,sort_key TEXT NOT NULL DEFAULT '',UNIQUE(project_id,name));
+CREATE TABLE assets(id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id),collection_id INTEGER REFERENCES collections(id),rel_path TEXT NOT NULL,source_path TEXT NOT NULL,sha256 TEXT NOT NULL,width INTEGER,height INTEGER,bytes INTEGER,format TEXT,variant_of INTEGER,meta_json TEXT NOT NULL DEFAULT '{}',UNIQUE(project_id,sha256,rel_path));
+CREATE TABLE recipes(id INTEGER PRIMARY KEY,name TEXT NOT NULL,version INTEGER NOT NULL DEFAULT 1,params_json TEXT NOT NULL,graph_hash TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,UNIQUE(name,version,params_json));
+CREATE TABLE runs(id INTEGER PRIMARY KEY,asset_id INTEGER NOT NULL REFERENCES assets(id),recipe_id INTEGER NOT NULL REFERENCES recipes(id),engine TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'queued',priority INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,parent_run_id INTEGER REFERENCES runs(id),input_output_id INTEGER,queued_at TEXT NOT NULL,started_at TEXT,finished_at TEXT,seconds REAL,error TEXT,idempotency_key TEXT NOT NULL UNIQUE);
+CREATE TABLE outputs(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL REFERENCES runs(id),kind TEXT NOT NULL DEFAULT 'image',path TEXT NOT NULL,sha256 TEXT NOT NULL,width INTEGER,height INTEGER,bytes INTEGER,is_keeper INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE qa(id INTEGER PRIMARY KEY,output_id INTEGER NOT NULL REFERENCES outputs(id),metric TEXT NOT NULL,value REAL,verdict TEXT,detail_json TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE targets(id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL REFERENCES projects(id),kind TEXT NOT NULL,config_json TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE installs(id INTEGER PRIMARY KEY,target_id INTEGER NOT NULL REFERENCES targets(id),output_id INTEGER NOT NULL REFERENCES outputs(id),installed_path TEXT NOT NULL,previous_state_json TEXT NOT NULL DEFAULT '{}',installed_at TEXT NOT NULL,rolled_back_at TEXT);
+CREATE TABLE events(id INTEGER PRIMARY KEY,ts TEXT NOT NULL,kind TEXT NOT NULL,ref TEXT NOT NULL DEFAULT '',message TEXT NOT NULL);
+CREATE TABLE kv(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE INDEX idx_runs_status ON runs(status,priority,id);
+CREATE INDEX idx_assets_project ON assets(project_id,collection_id);

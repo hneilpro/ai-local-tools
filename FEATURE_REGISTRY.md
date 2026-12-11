@@ -1,0 +1,26 @@
+# FEATURE_REGISTRY.md — AI Local Tools
+
+Permanent IDs; removed rows stay, marked Removed.
+
+| ID | Feature | Decided | Source | Re-check | Critical |
+|---|---|---|---|---|---|
+| F-001 | Drag in single images and whole folders; folder path import in place | 2026-12-11 | DECISIONS 0001-0007 | Drop images + a folder; counts rise, originals unchanged | Yes |
+| F-002 | Projects/collections library, grid, status dot+label, search/filter | 2026-12-11 | DECISIONS 0001-0007 | Filter by name and status; grid matches | Yes |
+| F-003 | Plain-language tool cards with honest status and options | 2026-12-11 | DECISIONS 0001-0007 | Every recipe card visible with status | Yes |
+| F-004 | Faithful enhance recipe (SeedVR2 graph, same-size default) | 2026-12-11 | DECISIONS 0001-0007 | Mock run done; graph snapshot test | Yes |
+| F-005 | Upscale 2x/3x/4x/longest edge, 8192 tiling refusal | 2026-12-11 | DECISIONS 0001-0007 | Size math tests; mock output dimensions | Yes |
+| F-006 | Background transparent/black/white/custom + feather | 2026-12-11 | DECISIONS 0001-0007 | Alpha and solid tests; checkerboard in compare | Yes |
+| F-007 | Expand canvas direction/amount/aspect | 2026-12-11 | DECISIONS 0001-0007 | Mock dimensions test | Yes |
+| F-008 | Object removal mask UI: brush/erase/undo/clear/zoom | 2026-12-11 | DECISIONS 0001-0007 | Paint, undo, queue; mock result done | Yes |
+| F-009 | Face restore and old photo recipes | 2026-12-11 | DECISIONS 0001-0007 | Mock runs; status labelled | Yes |
+| F-010 | Document cleanup CPU: deskew/crop/whiten/contrast | 2026-12-11 | DECISIONS 0001-0007 | Synthetic tilted doc test | Yes |
+| F-011 | Convert CPU with EXIF stripped; rename plan | 2026-12-11 | DECISIONS 0001-0007 | WebP has no EXIF; plan only | Yes |
+| F-012 | Near-duplicates and contact sheets CPU, never auto-delete | 2026-12-11 | DECISIONS 0001-0007 | Group found; sheet written | Yes |
+| F-013 | Queue: pause/resume/cancel/retry, crash recovery, measured ETA, inline logs | 2026-12-11 | DECISIONS 0001-0007 | Kill-state restart test; queue screen | Yes |
+| F-014 | Chaining across tools | 2026-12-11 | DECISIONS 0001-0007 | Enhance->upscale->background test | Yes |
+| F-015 | Compare: slider, flip, 1:1, checkerboard, dimensions, QA, exact path, Open folder | 2026-12-11 | DECISIONS 0001-0007 | Open a finished image | Yes |
+| F-016 | QA outliers first: delta, shift, PSNR, unchanged, flicker | 2026-12-11 | DECISIONS 0001-0007 | QA screen + metric tests | Yes |
+| F-017 | Ren'Py adapter, history recognition, install/rollback | 2026-12-11 | DECISIONS 0001-0007 | 11-frame fixture test | Yes |
+| F-018 | API v1 parity: capabilities, dry-run, idempotency, bulk, SSE, callbacks, errors | 2026-12-11 | DECISIONS 0001-0007 | API contract tests | Yes |
+| F-019 | MCP server and CLI as API clients | 2026-12-11 | DECISIONS 0001-0007 | MCP smoke test | Yes |
+| F-020 | Security: sandbox, token, CSRF/Host, repo scanner | 2026-12-11 | DECISIONS 0001-0007 | Escape/token/scan tests | Yes |

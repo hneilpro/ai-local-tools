@@ -1,0 +1,12 @@
+{
+  "id": "ai-local-tools",
+  "name": "AI Local Tools",
+  "description": "Enhance, upscale, background, expand, cleanup - local image tools",
+  "url": "http://127.0.0.1:8912",
+  "health_url": "http://127.0.0.1:8912/api/v1/health",
+  "start": "powershell -NoProfile -WindowStyle Hidden -File <install>/start-ai-local-tools.ps1",
+  "stop": "powershell -NoProfile -WindowStyle Hidden -File <install>/stop-ai-local-tools.ps1",
+  "open_in_new_tab": true,
+  "start_opens_nothing": true,
+  "autostart": false
+}

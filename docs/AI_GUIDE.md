@@ -1,0 +1,48 @@
+# AI Local Tools — guide for AI agents
+
+Base: `http://127.0.0.1:8912` (config-driven). OpenAPI: `/api/openapi.json`, docs UI `/api/docs`, committed schema `docs/openapi.json`. MCP: `python -m ai_local_tools.mcp_server` (stdio). CLI: `ai-local-tools --help`. All four surfaces share one implementation.
+
+Auth: localhost, no token by default. Browser CSRF applies to posts: either GET `/api/v1/health` first, keep the `alt_csrf` cookie, and send it as `X-CSRF` (the bundled client/CLI/MCP do this), or set `api_token` in local config and send `X-API-Token`. Errors are always `{"error":{"code","message","hint"}}`.
+
+First call, always: `GET /api/v1/capabilities` — per-tool status (working-cpu / mock-working-gpu-untested / interface-only), engines, models, GPU state. Never tell the owner a GPU tool works while its status says untested.
+
+## Typical workflow (Python)
+```python
+from ai_local_tools.client import Client
+c = Client()  # or Client("http://127.0.0.1:8912", token="...")
+print(c.get("/api/v1/capabilities")["gpu"])
+pid = c.post("/api/v1/projects", {"name": "Random media"})["id"]
+c.post(f"/api/v1/projects/{pid}/import", {"path": "<workspace>/images"})
+print(c.post("/api/v1/dry-run", {"project_id": pid, "recipe": "faithful-enhance"}))  # before any batch
+c.post("/api/v1/queue", {"project_id": pid, "recipe": "faithful-enhance"},
+       headers={"Idempotency-Key": "my-batch-1"})
+# poll GET /api/v1/queue, or stream GET /api/v1/events/stream (SSE)
+runs = c.get(f"/api/v1/runs?project_id={pid}&status=done")["items"]
+for r in runs: print(r["output"]["path"], r["output"]["sha256"], r["output"]["qa"])
+```
+
+## curl
+```bash
+curl -s localhost:8912/api/v1/capabilities
+curl -s -H "X-API-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"project_id":1,"recipe":"background","params":{"mode":"black"}}' localhost:8912/api/v1/queue
+curl -s localhost:8912/api/v1/queue
+curl -N localhost:8912/api/v1/events/stream
+```
+
+## Recipes and params
+- `faithful-enhance` {size_policy: same|keep_2x}
+- `upscale` {scale: 2|3|4} or {longest_edge: 3840}
+- `background` {mode: transparent|black|white|custom, color: "#101820", feather: 1}
+- `expand-canvas` {direction: all|sides|left|right|top|bottom, amount_pct: 25, aspect: "16:9", prompt}
+- `object-remove`: multipart `POST /api/v1/assets/{id}/object-remove` with `mask` PNG (white = remove) + optional `prompt`
+- `face-restore` {strength: 0.7} · `old-photo` {colorize: 0|1}
+- `document-cleanup` {contrast: 1.15} · `convert` {format: webp|png|jpg, quality: 90, longest_edge}
+- Chain: `{"project_id":1,"chain":[{"recipe":"document-cleanup"},{"recipe":"faithful-enhance"},{"recipe":"background","params":{"mode":"transparent"}}]}`
+- Scope: `project_id` (+ optional `q`, `status`, `collection`), or `asset_ids`, or `asset_id`. Optional local `callback_url`; `engine`: mock|local.
+
+## Other routes
+Projects/assets CRUD-read with pagination (`limit`, `offset`, `total`), upload (multipart), Ren'Py import (`adapter:"renpy"`), history recognition, export, duplicates, rename-plan, contact-sheet, installs + rollback, QA, events, queue pause/resume, run retry/cancel, before/after image URLs on every asset/output.
+
+## Meanings and manners
+Statuses: original, queued, running, done, failed, cancelled, installed. Re-submitting identical work returns the existing run (hash idempotency) — safe to retry. Dry-run before big batches; report already-done and the estimate basis, never invent a rate. Paths must be under `allowed_roots` (403 with a hint otherwise). Originals are never modified; duplicates are review-only. Mock outputs are labelled mock — never present one as an AI result.

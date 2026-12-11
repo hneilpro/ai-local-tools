@@ -1,0 +1,65 @@
+# DECISIONS.md — AI Local Tools
+ADR-lite. Numbered, never renumbered, never edited after the fact.
+
+## 0001 — Library-first platform, ComfyUI as hidden engine
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Existing upscalers are one-image-at-a-time; queue managers track jobs, not a library; ESRGAN-class tools failed dark frames. A hands-on canvas app already covers generation.
+### Decision
+Own small local app: generic core, pluggable recipes/engines/adapters, ComfyUI over HTTP, app never imports torch.
+### Consequences
+Grows for years without a rewrite; engine upgrades cannot break the app env. F-001..F-020.
+
+## 0002 — Why not a Fooocus-style generator fork
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Fooocus-class apps are SDXL/Gradio single-image generation: no library, queue, QA, hash resume, or SeedVR2, and a fork diverges forever.
+### Decision
+Not a fork and not a generator. Generation/canvas stays in the dedicated canvas app; this tool makes existing images better, in batches, tracked.
+### Consequences
+No generation UI in v1; edit tools are recipes, not a canvas clone.
+
+## 0003 — Name and home
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Scope grew from one enhancer to a tools platform the same day; renamed once, on 2026-12-11, before anything shipped.
+### Decision
+AI Local Tools everywhere (UI, API, CLI, MCP, launchers). Installed with the owner's other custom tools despite the slight naming redundancy, because family consistency (one panel, one launcher pattern, one backup rule) beats a tidy name.
+### Consequences
+Port 8912, config-driven; outputs in their own Outputs folder.
+
+## 0004 — Public repo, fail-closed
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Public for practical reasons; the data is not public.
+### Decision
+Code/docs only; gitignore + scanner + hook + CI reject media, data, weights, secrets, emails, local paths. Synthetic fixtures only. MIT.
+### Consequences
+Examples use `<workspace>`; screenshots live outside the repo.
+
+## 0005 — API-first parity
+- Date: 2026-12-11 · Status: Accepted
+### Context
+The owner's AIs are first-class users; a UI with a bolted-on API drifts.
+### Decision
+Every capability is `/api/v1` first; UI forms post to those routes; CLI and MCP are HTTP clients. No UI-only or API-only features except health/docs/capabilities. Parity test enforces recipes.
+### Consequences
+One implementation, four surfaces; OpenAPI + llms.txt + AI guide are deliverables.
+
+## 0006 — Models and licences
+- Date: 2026-12-11 · Status: Accepted
+### Context
+See docs/models.md. Code licence and weights licence differ where people get caught.
+### Decision
+SeedVR2 native ComfyUI; BiRefNet (MIT) over RMBG-2.0 (CC BY-NC); one Apache-2.0 edit model class (FLUX.2 Klein 4B, not the non-commercial 9B) via owner-exported graph templates; GFPGAN (Apache-2.0, third-party parts noted) over CodeFormer (non-commercial S-Lab).
+### Consequences
+Edit/face GPU paths wait for verified templates in the spike; mocks work today and say so.
+
+## 0007 — Local security shape
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Localhost tool that reads folders and serves AIs.
+### Decision
+127.0.0.1, Host check, CSRF cookie, optional token (required off-localhost, constant-time), allowed_roots sandbox with symlink resolution, upload limits, local-only callbacks, no shell route. Open-folder takes its path from the database only.
+### Consequences
+Importing outside the roots is a clear 403 with a hint, not a silent failure.

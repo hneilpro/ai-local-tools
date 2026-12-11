@@ -1,0 +1,12 @@
+{
+  "host": "127.0.0.1",
+  "port": 8912,
+  "engine": "mock",
+  "data_dir": "data",
+  "output_dir": "<workspace>/Outputs/AILocalTools",
+  "allowed_roots": ["<workspace>"],
+  "api_token": "",
+  "comfyui_url": "http://127.0.0.1:8188",
+  "birefnet_model": "<workspace>/models/birefnet.onnx",
+  "graph_templates": {"expand": "<workspace>/graphs/expand.json", "inpaint": "<workspace>/graphs/inpaint.json"}
+}
