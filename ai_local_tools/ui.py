@@ -106,6 +106,18 @@ def tool_cards():
        '<input name=convert_quality type=number value=90 min=40 max=100 style="width:80px"></span></label>'),
     ])
 
+def kaggle_why():
+    """Eligibility where the choice is made, not only after a blocked submit
+    or in the API. Generated from routing.KAGGLE so the page cannot drift
+    from the gate (the busy note hand-listed two tools and missed background
+    for a whole merge)."""
+    rows = "".join(
+        f'<li><b>{e(plain(r))}</b> — {"can run on Kaggle" if ok else "local only"}'
+        f'<br><span class=muted>{e(why)}.</span></li>'
+        for r, (ok, why) in routing.KAGGLE.items() if r not in routing.CPU_RECIPES)
+    return ('<details class=kaggle-why><summary>What can run on Kaggle, and why</summary>'
+            f'<ul class=small>{rows}</ul></details>')
+
 def library(store, project_id=None, query="", status="", error="", notice=""):
     projects = store.q("SELECT * FROM projects ORDER BY name")
     if not projects:
@@ -132,8 +144,8 @@ or point it at a whole folder. Originals are never modified.</p></div>
         left = f"{q['quota_hours_remaining']:g} h left this week" if q["quota_hours_remaining"] is not None else "quota left not read yet"
         busy_note = f"""<div class=route-note role=status><h2>{e(glabel)} busy — run on Kaggle free quota instead?</h2>
 <p class=muted style="margin-top:8px">{e('; '.join(gpu.get('reasons') or ['GPU in use']))}. {len(shown)} image(s) is about
-<b>{q['estimated_quota_hours']:g} quota hours</b> ({e(left)}; measured SeedVR2 rate, docs/kaggle.md).
-<br>Eligible tools: Make it cleaner, Make it bigger. This project: <b>{e(policy_text)}</b>.
+<b>{q['estimated_quota_hours']:g} quota hours</b> ({e(left)}; measured SeedVR2 rate — big upscales near 3x can take far longer, see "What can run on Kaggle" below).
+<br>Eligible tools: {e(", ".join(plain(r) for r, (ok, _) in routing.KAGGLE.items() if ok))}. This project: <b>{e(policy_text)}</b>.
 {"Kaggle is off for this project." if policy == "never" else "Pick Kaggle for this job below, or leave Auto on." if policy == "allow" else "Auto will not upload it silently — pick Kaggle for this job below to say yes once."}
 <br>{e(kaggle_note(store))}</p></div>"""
     cards = "".join(f"""<article class=card><a href=/assets/{a['id']}>
@@ -164,16 +176,16 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <option value=ask {'selected' if policy=='ask' else ''}>Ask before any upload</option>
 <option value=allow {'selected' if policy=='allow' else ''}>Allow Kaggle uploads</option>
 <option value=never {'selected' if policy=='never' else ''}>Never upload</option></select></label>
-<button>Save policy</button></form></section>
+<button>Save policy</button></form>{kaggle_why()}</section>
 <section><h2 style="margin-bottom:4px">Pick a tool</h2>
 <p class="muted small" style="margin-bottom:16px">Runs on every image shown below. Finished work is recognised by hash and never redone. Object removal: open an image and paint the mask.</p>
 <form method=post action=/api/v1/queue><input type=hidden name=project_id value={pid}>
 <input type=hidden name=q value="{e(query)}"><input type=hidden name=status value="{e(status)}">
 <div class=tools>{tool_cards()}</div>
-<div class=row style="margin-top:16px"><button class=primary>Queue {len(shown)} image(s)</button>
+<div class=row style="margin-top:16px"><button class=primary{' disabled' if not shown else ''}>Queue {len(shown)} image(s)</button>
 <label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=chain_enhance value=1 style="min-height:auto">
 Chain: enhance first, then this tool</label></div>
-<fieldset style="border:1px solid var(--color-border);border-radius:14px;padding:16px;margin-top:16px">
+<fieldset class=job-route style="border:1px solid var(--color-border);border-radius:14px;padding:16px;margin-top:16px">
 <legend class=small>This job only</legend><div class=row>
 <label><input type=radio name=routing value="" checked style="min-height:auto"> Use the switch above ({e(routing.global_mode(store))})</label>
 <label><input type=radio name=routing value=auto style="min-height:auto"> Auto</label>

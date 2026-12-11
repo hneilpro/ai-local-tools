@@ -149,3 +149,25 @@ def test_quota_insufficient_refuses_with_numbers(client):
     assert r.status_code == 409 and r.json()["error"]["code"] == "kaggle_quota"
     q = r.json()["error"]["guidance"]["quota"]
     assert q["estimated_quota_hours"] > q["quota_hours_remaining"] and q["reset_at_utc"]
+
+def test_merge_ui_text_comes_from_the_gate_not_a_hand_list(client):
+    # 2026-12-11 merge UI pass defects, pinned: the busy note hand-listed
+    # two eligible tools and missed background; eligibility reasons were
+    # invisible until a blocked submit; a blocked ineligible form told the
+    # user to "pick Kaggle"; Auto stored the whole evidence paragraph as a
+    # bold queue headline.
+    gpu(client, BUSY)
+    home = client.get(f"/?project={client.pid}").text
+    assert "Eligible tools: Make it cleaner, Make it bigger, Cut the background" in home
+    assert "What can run on Kaggle, and why" in home
+    assert "813.7s" in home and "quality-failed both ways" in home  # reasons before submitting
+    assert "big upscales near 3x can take far longer" in home
+    r = client.post("/api/v1/queue", data={"project_id": client.pid, "recipe": "expand-canvas",
+                                           "routing": "kaggle"}, follow_redirects=True)
+    assert "Run it locally below" in r.text and "Pick Kaggle or queue" not in r.text
+    client.post(f"/api/v1/projects/{client.pid}/upload-policy", json={"upload_policy": "allow"})
+    r = client.post("/api/v1/queue", json={"project_id": client.pid, "recipe": "expand-canvas",
+                                           "engine": "auto"})
+    reason = r.json()["runs"][0]["routing_reason"]
+    assert reason == "Local — 4090 busy, but this tool cannot run on Kaggle yet"
+    assert len(reason) < 80  # headline, not the evidence file

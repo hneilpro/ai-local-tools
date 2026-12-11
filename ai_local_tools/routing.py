@@ -214,7 +214,12 @@ def decide(store, project, recipe, frames=1, requested=None, queue_anyway=False,
     if not busy:
         return done("local", f"Local — {label} free" if gpu["state"] == "free"
                     else "Local — GPU state unknown, so Auto does not upload on a guess")
-    if not elig["eligible"]: return done("local", f"Local — {label} busy, but {elig['reason']}")
+    if not elig["eligible"]:
+        # The stored run reason is a queue headline, not the evidence file:
+        # short here, the full reason rides in kaggle_eligibility and the UI
+        # disclosure. A 300-character bold headline pushed the queue actions
+        # off their row in the 2026-12-11 merge UI pass.
+        return done("local", f"Local — {label} busy, but this tool cannot run on Kaggle yet")
     if policy == "ask":
         return block("upload_ask", f"The {label} is busy ({why_busy}) and this project asks before any upload.")
     if q["enough"] is False: return done("local", f"Local — {label} busy, but Kaggle quota is short this week")

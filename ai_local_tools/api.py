@@ -225,8 +225,16 @@ def make_router(store):
                     clean = {k: v for k, v in d.items() if k not in ("_csrf", "engine", "routing", "queue_anyway")
                              and isinstance(v, (str, int, float, bool, list, dict))}
                     if form:
+                        # The next step must be one that exists: telling someone
+                        # whose tool just failed eligibility to "pick Kaggle"
+                        # was the merge UI pass's clearest defect.
+                        nxt = {"kaggle_ineligible": " Run it locally below, or pick a tool that can run on Kaggle.",
+                               "never_upload": " Run it locally below, or change this project's upload policy first.",
+                               "kaggle_quota": " Queue it locally below, or wait for the Saturday quota reset.",
+                               "chain_local_only": " Queue the chain locally below."}.get(
+                                   dec["code"], " Pick Kaggle or queue locally anyway below.")
                         return RedirectResponse("/?" + urlencode({"project": pid2, "error":
-                            dec["reason"] + " Pick Kaggle or queue locally anyway below."}), status_code=303)
+                            dec["reason"] + nxt}), status_code=303)
                     raise ApiError(dec["code"], dec["reason"],
                         "See error.guidance for the exact Kaggle and local payloads, quota, and policy.",
                         409, guidance=routing.guidance(dec, clean))
