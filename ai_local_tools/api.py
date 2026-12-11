@@ -27,6 +27,7 @@ def make_router(store):
         if not p: raise ApiError("project_not_found", f"No project {pid}.", "GET /api/v1/projects", 404)
         return p
     def page(items, limit, offset):
+        limit, offset = max(1, min(1000, int(limit))), max(0, int(offset))
         return {"items": items[offset:offset + limit], "total": len(items), "limit": limit, "offset": offset}
 
     @r.get("/health")
@@ -70,8 +71,9 @@ def make_router(store):
     @r.post("/projects/{pid}/upload")
     async def upload(pid: int, files: list[UploadFile] = File(...)):
         project_or_404(pid); added, skipped = [], []
+        if len(files) > 5000: raise ApiError("too_many_files", "5000 files per upload max.", status=413)
         for f in files:
-            data = await f.read()
+            data = await f.read(64 * 1048576 + 1)  # bounded read, not read-then-check
             if len(data) > 64 * 1048576: raise ApiError("upload_too_large", f"{f.filename} exceeds 64 MB.", status=413)
             coll = "/".join(Path(f.filename).parts[:-1]) or "Dropped in"
             try: added.append(adapters.import_upload(store, pid, f.filename, data, coll)["id"])
@@ -135,10 +137,13 @@ def make_router(store):
         elif sys.platform == "darwin": subprocess.Popen(["open", folder])
         else: subprocess.Popen(["xdg-open", folder])
         d, form = await payload(request)
-        return reply({"opened": folder}, form, request.headers.get("referer", "/"))
+        from urllib.parse import urlparse
+        ref = urlparse(request.headers.get("referer", ""))
+        back = ref.path if ref.path.startswith("/") and not ref.path.startswith("//") else "/"
+        return reply({"opened": folder}, form, back)
     @r.post("/assets/{aid}/object-remove")
     async def object_remove(aid: int, request: Request, mask: UploadFile = File(...)):
-        data = await mask.read()
+        data = await mask.read(64 * 1048576 + 1)
         if len(data) > 64 * 1048576: raise ApiError("upload_too_large", "Mask exceeds 64 MB.", status=413)
         folder = store.data / "masks"; folder.mkdir(exist_ok=True)
         p = folder / f"asset{aid}-{hashlib.sha256(data).hexdigest()[:12]}.png"; p.write_bytes(data)
@@ -161,7 +166,10 @@ def make_router(store):
             return reply({"runs": [service.run_row(store, store.one("SELECT * FROM runs WHERE id=?", (i,)))
                                    for i in ids], "idempotent_replay": True}, form, "/queue", 201)
         recipe = d.get("recipe", "faithful-enhance")
+        if d.get("engine") not in (None, "", "mock", "local"):
+            raise ApiError("bad_engine", "Engine must be mock or local.")
         params = d.get("params") if isinstance(d.get("params"), dict) else _form_params(recipe, d)
+        params = {k: v for k, v in params.items() if k != "mask_path"}  # masks arrive by upload only
         if d.get("asset_ids"): ids = [int(x) for x in d["asset_ids"]]
         elif d.get("asset_id"): ids = [int(d["asset_id"])]
         else:
@@ -181,9 +189,11 @@ def make_router(store):
         runs = []
         for aid in ids:
             if chain:
-                runs += store.enqueue_chain(aid, [(c["recipe"], c.get("params")) for c in chain], d.get("engine"))
+                runs += store.enqueue_chain(aid, [(c["recipe"],
+                    {k: v for k, v in (c.get("params") or {}).items() if k != "mask_path"}) for c in chain],
+                    d.get("engine") or None)
             else:
-                runs.append(store.enqueue(aid, recipe, params, d.get("engine")))
+                runs.append(store.enqueue(aid, recipe, params, d.get("engine") or None))
         if d.get("callback_url"):
             _check_callback(str(d["callback_url"]))
             store.kv_set(f"callback:{','.join(str(x['id']) for x in runs)}", str(d["callback_url"]))
@@ -249,8 +259,9 @@ def make_router(store):
 def _check_callback(url):
     from urllib.parse import urlparse
     u = urlparse(url)
-    if u.scheme not in ("http", "https") or u.hostname not in ("127.0.0.1", "localhost", "::1"):
-        raise ApiError("bad_callback", "Callback URLs must be local http(s).", status=403)
+    if u.scheme not in ("http", "https") or u.hostname not in ("127.0.0.1", "localhost", "::1") \
+            or u.username or u.password:
+        raise ApiError("bad_callback", "Callback URLs must be local http(s) without credentials.", status=403)
 
 def _form_params(recipe, f):
     num = lambda k, d=0: float(f.get(k) or d)

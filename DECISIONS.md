@@ -63,3 +63,12 @@ Localhost tool that reads folders and serves AIs.
 127.0.0.1, Host check, CSRF cookie, optional token (required off-localhost, constant-time), allowed_roots sandbox with symlink resolution, upload limits, local-only callbacks, no shell route. Open-folder takes its path from the database only.
 ### Consequences
 Importing outside the roots is a clear 403 with a hint, not a silent failure.
+
+## 0008 — GFPGAN licence correction, and the pre-public security pass
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Independent review before the public push. 0006 called GFPGAN "Apache-2.0, third-party parts noted"; the parts matter (StyleGAN2 under NVIDIA non-commercial terms, DFDNet CC BY-NC-SA), so it is not commercially clean. The same pass proved, with running exploits, that a freely-issued CSRF cookie stood in for the API token on a non-localhost bind, symlinked files and a caller-set Ren'Py images_subdir escaped allowed_roots, and a history manifest could point rollback at an arbitrary file and delete it. The repo scanner also skipped files over 2 MB and missed JSON/.env secrets, JWTs, and archives/keys.
+### Decision
+GFPGAN stays interface-only until its licence is settled. Non-localhost binds are API-only behind the token (UI included); CSRF cookies are process-signed; every resolved file path, manifest path, and rollback target is checked against allowed_roots; history installs are never deleted; recipe tool/label are immutable and enums validated; default roots are the data/output folders only, never home. Scanner fails on oversized/binary files and covers JSON/.env/YAML secrets, JWTs, private IPs, UNC and forward-slash drive paths, archives, and keys. Regression tests cover each exploit.
+### Consequences
+Setting allowed_roots is now required to import real folders. A non-localhost bind no longer serves the human UI.

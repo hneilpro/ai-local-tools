@@ -89,9 +89,14 @@ class ComfyUIEngine:
     def _upload(self, source):
         # ComfyUI /upload/image, multipart by hand (no extra dependency)
         name = f"ai-local-tools-{uuid.uuid4().hex[:12]}.png"
-        tmp = Path(source)
+        tmp, cleanup = Path(source), None
         if tmp.suffix.lower() != ".png":
-            tmp = tmp.with_suffix(".upload.png"); Image.open(source).convert("RGB").save(tmp)
+            # Never write beside the original: its folder may be read-only,
+            # watched, or the one place we promised not to touch.
+            import tempfile
+            fd, name_tmp = tempfile.mkstemp(suffix=".png", prefix="ai-local-tools-")
+            import os; os.close(fd); tmp = cleanup = Path(name_tmp)
+            Image.open(source).convert("RGB").save(tmp)
         boundary = uuid.uuid4().hex; body = b""
         for field, value in (("overwrite", "true"),):
             body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n{value}\r\n".encode()
@@ -99,7 +104,10 @@ class ComfyUIEngine:
                  "Content-Type: image/png\r\n\r\n").encode() + tmp.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
         req = urllib.request.Request(self.base + "/upload/image", data=body,
             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read()).get("name", name)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r: return json.loads(r.read()).get("name", name)
+        finally:
+            if cleanup: cleanup.unlink(missing_ok=True)
     def run(self, source, params, dest):
         img = Image.open(source)
         if params["tool"] == "upscale":
@@ -165,7 +173,7 @@ class ComfyUIEngine:
         return {"engine": "comfyui-template", "prompt_id": pid}
 
 class BiRefNetEngine:
-    """BiRefNet (MIT code and weights; see docs/background-model.md) in a
+    """BiRefNet (MIT code and weights; see docs/models.md) in a
     subprocess with onnxruntime, so the app process stays light. Untested live."""
     name = "birefnet"
     def __init__(self, cfg): self.cfg = cfg
@@ -200,7 +208,9 @@ class LocalEngine:
         return self.comfy.run_template(s, p, d)
 
 def get_engine(name, cfg):
-    return MockEngine() if name == "mock" else LocalEngine(cfg)
+    if name == "mock": return MockEngine()
+    if name == "local": return LocalEngine(cfg)
+    raise ValueError(f"unknown engine {name!r} (mock|local)")
 
 class GpuLease:
     """One GPU job at a time. Mock/no-op friendly; the live dance (queue

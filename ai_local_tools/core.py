@@ -15,6 +15,16 @@ def sha256_file(p):
     return h.hexdigest()
 def slug(s): return re.sub(r"[^A-Za-z0-9._-]+", "-", str(s)).strip("-") or "item"
 
+def allowed_roots_for(cfg, data, outputs):
+    # Fail closed: without explicit allowed_roots only our own data/output
+    # folders are reachable, never the whole home directory.
+    roots = cfg.get("allowed_roots") or [str(data), str(outputs)]
+    return [Path(r).expanduser().resolve() for r in roots]
+
+def within_roots(roots, raw):
+    resolved = Path(str(raw)).expanduser().resolve()
+    return resolved if any(resolved == r or r in resolved.parents for r in roots) else None
+
 class Store:
     def __init__(self, cfg):
         self.cfg = cfg; self.data = Path(cfg["data_dir"]); self.outputs = Path(cfg["output_dir"])
@@ -37,9 +47,13 @@ class Store:
             self.db.commit()
             if n: self.event("recovery", "", f"{n} interrupted run(s) returned to the queue")
         return n
-    def q(self, sql, args=()): return [dict(r) for r in self.db.execute(sql, args)]
+    # Reads take the same RLock as writes: one shared sqlite connection across
+    # uvicorn threads otherwise throws InterfaceError under parallel thumbnail loads.
+    def q(self, sql, args=()):
+        with self.lock: return [dict(r) for r in self.db.execute(sql, args)]
     def one(self, sql, args=()):
-        r = self.db.execute(sql, args).fetchone(); return dict(r) if r else None
+        with self.lock:
+            r = self.db.execute(sql, args).fetchone(); return dict(r) if r else None
     def event(self, kind, ref, message):
         with self.lock:
             self.db.execute("INSERT INTO events(ts,kind,ref,message) VALUES(?,?,?,?)", (now(), kind, str(ref), message)); self.db.commit()
@@ -167,7 +181,11 @@ class Store:
                     req = urllib.request.Request(row["value"], data=json.dumps(
                         {"run_ids": ids, "statuses": states}).encode(),
                         headers={"Content-Type": "application/json"})
-                    urllib.request.urlopen(req, timeout=5).read()
+                    # Local-only is checked at queue time; refuse redirects
+                    # so a local endpoint cannot bounce us elsewhere.
+                    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+                        def redirect_request(self, *a, **k): return None
+                    urllib.request.build_opener(_NoRedirect).open(req, timeout=5).read()
                 except Exception as e:
                     self.event("callback", "", f"Callback failed: {e}")
                 with self.lock:

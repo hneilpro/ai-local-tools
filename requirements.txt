@@ -1,5 +1,8 @@
-fastapi==0.115.14
-uvicorn==0.32.1
-python-multipart==0.0.19
-Pillow>=10.2,<12
-numpy>=1.26,<3
+# Exact pins, tested together 2026-12-11. The previous set (fastapi 0.115.14,
+# python-multipart 0.0.19, uvicorn 0.32.1, Pillow <12) carried known CVEs and
+# capped Starlette below its fixed versions. Bump deliberately, re-run tests.
+fastapi==0.167.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+Pillow==13.0.0
+numpy==2.5.5

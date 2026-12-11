@@ -12,7 +12,7 @@ Chosen over RMBG-2.0: BiRefNet code and weights are MIT; RMBG-2.0 weights are CC
 One model class for all three rather than three downloads: FLUX.2 Klein 4B (Apache-2.0, ~12.5 GB in 8-bit ComfyUI files, edits and outpaints). Not the 9B (FLUX Non-Commercial), not research-licence edit models as a default. Node names are never invented in this repo: the spike exports a working graph from the owner's own ComfyUI into a template with `__IMAGE__ __MASK__ __PROMPT__ __PREFIX__` placeholders, referenced from local config.
 
 ## Face restore — interface only
-GFPGAN (Apache-2.0, with listed third-party parts under their own terms). CodeFormer rejected as a default: NTU S-Lab License 1.0, non-commercial. Same template route as the edit tools.
+GFPGAN itself is Apache-2.0, but that grant excludes listed third-party parts that are NOT permissive: the StyleGAN2 component under NVIDIA terms (non-commercial, research/evaluation) and DFDNet under CC BY-NC-SA 4.0. So GFPGAN is not a commercially clean default either; it stays interface-only here, no weights are bundled, and the licence question must be settled before it is enabled by default. CodeFormer rejected as a default: NTU S-Lab License 1.0, non-commercial. Same template route as the edit tools.
 
 ## CPU tools
 Document cleanup, convert, duplicates, contact sheets: Pillow/numpy only. OpenCV was not justified for deskew-by-projection, cropping, and hashing.

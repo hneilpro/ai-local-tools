@@ -85,6 +85,7 @@ def duplicate_groups(assets, threshold=6):
     return groups
 
 def contact_sheet(paths_labels, dest, cols=4, thumb=360):
+    cols = max(1, min(12, int(cols)))
     rows = math.ceil(len(paths_labels) / cols) or 1
     cell_h = int(thumb * 0.72) + 28
     sheet = Image.new("RGB", (cols * thumb + (cols + 1) * 10, rows * cell_h + 10), (0, 0, 0))
@@ -97,7 +98,15 @@ def contact_sheet(paths_labels, dest, cols=4, thumb=360):
 
 def batch_rename_plan(assets, pattern="{n:03d}-{stem}"):
     """Plan only: renaming originals is never automatic. Export applies it."""
+    import re
     from pathlib import Path
+    # Only {n}, {n:0Nd} (N<=6) and {stem}: str.format on caller text would
+    # otherwise reach attributes ({stem.__class__}) and giant paddings.
+    for field in re.findall(r"\{([^{}]*)\}", pattern):
+        if not re.fullmatch(r"n(:0[1-6]d)?|stem", field):
+            raise ValueError(f"bad rename field {{{field}}}; use {{n}}, {{n:03d}}, {{stem}}")
+    if len(pattern) > 120 or "/" in pattern or "\\" in pattern:
+        raise ValueError("rename pattern must be a plain filename, 120 chars max")
     return [{"asset_id": a["id"], "from": a["rel_path"],
              "to": pattern.format(n=i + 1, stem=Path(a["rel_path"]).stem) + Path(a["rel_path"]).suffix}
             for i, a in enumerate(assets)]

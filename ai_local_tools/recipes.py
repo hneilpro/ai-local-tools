@@ -48,15 +48,31 @@ def expand_size(width, height, params):
         amt = max(1, int(params.get("amount_pct", 25))) / 100; d = params.get("direction", "all")
         w = width + (round(width * amt) if d in ("all", "left", "right", "sides") else 0)
         h = height + (round(height * amt) if d in ("all", "top", "bottom") else 0)
+    if w < width or h < height or max(w, h) > 8192:
+        raise ValueError(f"expand target {w}x{h} is out of range (max 8192px longest edge)")
     d = params.get("direction", "all")
     x = 0 if d == "right" else (w - width if d == "left" else (w - width) // 2)
     y = 0 if d == "bottom" else (h - height if d == "top" else (h - height) // 2)
     return w, h, x, y
 MAX_LONGEST = 8192  # above this, tiling is required; not in v1, refused plainly
 
+_ENUMS = {"format": ("webp", "png", "jpg", "jpeg"), "mode": ("transparent", "black", "white", "custom"),
+          "direction": ("all", "sides", "left", "right", "top", "bottom"),
+          "size_policy": ("same", "keep_2x", "larger"), "color": None}
 def params_for(name, overrides=None):
     if name not in RECIPES: raise ValueError(f"unknown recipe {name}")
-    p = dict(RECIPES[name]); p.update({k: v for k, v in (overrides or {}).items() if k in p})
+    p = dict(RECIPES[name])
+    # tool/label are the recipe's identity, never caller-settable: overriding
+    # "tool" would let one recipe run another tool's code path.
+    p.update({k: v for k, v in (overrides or {}).items() if k in p and k not in ("tool", "label")})
+    for k, allowed in _ENUMS.items():
+        if allowed and k in p and str(p[k]).lower() not in allowed:
+            raise ValueError(f"bad {k}: {p[k]!r} (allowed: {', '.join(allowed)})")
+    if "format" in p: p["format"] = str(p["format"]).lower()
+    if "quality" in p: p["quality"] = max(1, min(100, int(p["quality"])))
+    if "feather" in p: p["feather"] = max(0.0, min(8.0, float(p["feather"])))
+    if "multiplier" in p: p["multiplier"] = max(0.25, min(4.0, float(p["multiplier"])))
+    if "amount_pct" in p: p["amount_pct"] = max(1, min(200, int(p["amount_pct"])))
     return p
 
 def target_size(width, height, params):
@@ -70,6 +86,8 @@ def target_size(width, height, params):
             raise ValueError(f"target {w}x{h} exceeds {MAX_LONGEST}px longest edge; tiled upscale is not in v1")
         return w, h, scale
     if tool == "enhance" and params.get("size_policy") == "keep_2x":
+        if max(width, height) * 2 > MAX_LONGEST:
+            raise ValueError(f"target {width*2}x{height*2} exceeds {MAX_LONGEST}px longest edge; tiled work is not in v1")
         return width * 2, height * 2, 2.0
     return width, height, 1.0
 

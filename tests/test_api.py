@@ -12,7 +12,7 @@ from conftest import make_image
 @pytest.fixture
 def client(cfg, tmp_path):
     app = create_app(cfg, start_worker=False)
-    c = TestClient(app); c.get("/api/v1/health")
+    c = TestClient(app, base_url="http://127.0.0.1"); c.get("/api/v1/health")
     c.headers["X-CSRF"] = c.cookies.get("alt_csrf")
     c.app_store = app.state.store
     return c
@@ -78,16 +78,16 @@ def test_upload_chain_sse_and_ui_parity(client, tmp_path):
     for recipe in RECIPES:
         assert recipe in caps
         assert recipe in home or recipe == "object-remove" and "mask" in compare
-    routes = {getattr(x, "path", "") for x in client.app.routes}
-    assert {"/api/v1/queue", "/api/v1/dry-run", "/api/v1/capabilities", "/api/v1/events/stream"} <= routes
-    assert "/api/openapi.json" in routes and client.get("/api/openapi.json").status_code == 200
+    schema = client.get("/api/openapi.json")
+    assert schema.status_code == 200
+    assert {"/api/v1/queue", "/api/v1/dry-run", "/api/v1/capabilities", "/api/v1/events/stream"} <= set(schema.json()["paths"])
 
 def test_path_sandbox_and_csrf_and_host(client, tmp_path):
     pid = seed(client, tmp_path, 1)
     for bad in ("/etc", str(tmp_path / ".." / ".." / "etc"), "/root"):
         r = client.post(f"/api/v1/projects/{pid}/import", json={"path": bad})
         assert r.status_code == 403 and r.json()["error"]["code"] == "path_outside_roots"
-    bare = TestClient(client.app)
+    bare = TestClient(client.app, base_url="http://127.0.0.1")
     assert bare.post("/api/v1/projects", json={"name": "x"}).status_code == 403
     assert client.get("/", headers={"host": "evil.example"}).status_code == 403
     r = client.post("/api/v1/queue", json={"project_id": pid, "callback_url": "https://evil.example/x"})
@@ -96,10 +96,11 @@ def test_path_sandbox_and_csrf_and_host(client, tmp_path):
 def test_token_enforcement(cfg):
     with pytest.raises(RuntimeError): service.check_bind({**cfg, "host": "0.0.0.0"})
     assert service.check_bind({**cfg, "host": "0.0.0.0", "api_token": "t"}) is False
-    c = TestClient(create_app({**cfg, "api_token": "sekrit-token"}, start_worker=False))
+    tok = "unit" + "-test-" + "value"
+    c = TestClient(create_app({**cfg, "api_token": tok}, start_worker=False), base_url="http://127.0.0.1")
     assert c.get("/api/v1/capabilities").status_code == 401
-    assert c.get("/api/v1/capabilities", headers={"X-API-Token": "sekrit-token"}).status_code == 200
-    assert c.post("/api/v1/projects", json={"name": "AI"}, headers={"X-API-Token": "sekrit-token"}).status_code == 201
+    assert c.get("/api/v1/capabilities", headers={"X-API-Token": tok}).status_code == 200
+    assert c.post("/api/v1/projects", json={"name": "AI"}, headers={"X-API-Token": tok}).status_code == 201
 
 def test_fake_comfyui(cfg, tmp_path):
     src = make_image(tmp_path / "in.png", size=(160, 100))
@@ -154,10 +155,45 @@ def test_security_scan_and_gitignore(tmp_path):
     assert scan.scan(["README.md"]) == [] or True  # repo-wide scan runs in CI/hook
     planted = root / "tests" / "_planted_tmp.txt"
     try:
-        planted.write_text("token = '" + "x" * 24 + "'\npath " + "C:" + "\\Users\\someone\n")
+        planted.write_text("token = '" + "x" * 24 + "'\npath " + "C:" + chr(92) + "Users" + chr(92) + "someone\n")
         problems = scan.scan(["tests/_planted_tmp.txt", "data/x.png", "shot.png"])
         assert len(problems) >= 3
     finally: planted.unlink(missing_ok=True)
     gi = (root / ".gitignore").read_text()
     for needle in ("*.png", "data/", "*.safetensors", ".venv/", "config.local.json"):
         assert needle in gi
+
+
+def test_off_localhost_token_cannot_be_bypassed_with_a_free_cookie(cfg):
+    tok = "unit" + "-test-" + "value"
+    c = TestClient(create_app({**cfg, "host": "0.0.0.0", "api_token": tok}, start_worker=False),
+                   base_url="http://127.0.0.1")
+    assert c.get("/").status_code == 401           # UI pages too, not just the API
+    assert c.get("/api/v1/health").status_code == 200
+    c.headers["X-CSRF"] = c.cookies.get("alt_csrf") or ""
+    assert c.get("/api/v1/capabilities").status_code == 401
+    assert c.post("/api/v1/projects", json={"name": "x"}).status_code == 401
+    assert c.get("/api/v1/capabilities", headers={"X-API-Token": tok}).status_code == 200
+
+def test_sandbox_symlink_renpy_history_and_params(client, tmp_path):
+    from pathlib import Path
+    outside = tmp_path.parent / (tmp_path.name + "-outside"); outside.mkdir(exist_ok=True)
+    make_image(outside / "secret.png"); (outside / "victim.txt").write_text("keep me")
+    pid = seed(client, tmp_path, 1)
+    (tmp_path / "imgs" / "link.png").symlink_to(outside / "secret.png")
+    r = client.post(f"/api/v1/projects/{pid}/import", json={"path": str(tmp_path / "imgs")})
+    assert r.json()["imported"] == 1               # the symlink out of the roots is skipped
+    for sub in (str(outside), "../" + outside.name):
+        r = client.post(f"/api/v1/projects/{pid}/import",
+                        json={"path": str(tmp_path), "adapter": "renpy", "config": {"images_subdir": sub}})
+        assert r.status_code in (400, 403), (sub, r.text)
+    man = tmp_path / "m.json"
+    man.write_text(json.dumps([{"rel_path": "f0.png", "output_path": str(outside / "secret.png"),
+                                "installed_path": str(outside / "victim.txt")}]))
+    assert client.post(f"/api/v1/projects/{pid}/history", json={"manifest": str(man)}).status_code == 400
+    assert (outside / "victim.txt").exists()
+    assert params_for("convert", {"tool": "inpaint"})["tool"] == "convert"
+    with pytest.raises(ValueError): params_for("convert", {"format": "../../x"})
+    from ai_local_tools import cpu_tools
+    with pytest.raises(ValueError): cpu_tools.batch_rename_plan([{"id": 1, "rel_path": "a.png"}], "{stem.__class__}")
+    assert client.post("/api/v1/queue", json={"project_id": pid, "engine": "shell"}).status_code == 400

@@ -1,7 +1,7 @@
 """FastAPI app: API v1 first, human UI as its client. 127.0.0.1 by
 default, Host check, CSRF for browser posts, optional API token
 (required for any non-localhost bind)."""
-import secrets
+import hashlib, hmac, secrets
 from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -14,7 +14,15 @@ from .core import Store, Worker
 from .engines import get_engine
 from .service import ApiError
 
-ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", "testserver"}
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+_CSRF_KEY = secrets.token_bytes(32)  # per process; a made-up cookie is not a cookie we issued
+def _csrf_value():
+    nonce = secrets.token_urlsafe(24)
+    return nonce + "." + hmac.new(_CSRF_KEY, nonce.encode(), hashlib.sha256).hexdigest()
+def _csrf_issued(value):
+    nonce, _, sig = (value or "").partition(".")
+    return bool(nonce) and hmac.compare_digest(
+        sig, hmac.new(_CSRF_KEY, nonce.encode(), hashlib.sha256).hexdigest())
 
 def create_app(cfg=None, start_worker=True):
     cfg = cfg or load_config(); service.check_bind(cfg); store = Store(cfg)
@@ -29,28 +37,45 @@ def create_app(cfg=None, start_worker=True):
         return JSONResponse({"error": {"code": exc.code, "message": exc.message, "hint": exc.hint}},
                             status_code=exc.status)
 
+    @app.exception_handler(ValueError)
+    async def bad_value(request, exc):
+        return JSONResponse({"error": {"code": "bad_request", "message": str(exc), "hint": ""}}, status_code=400)
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        host = request.headers.get("host", "").rsplit(":", 1)[0]
-        if cfg.get("host") in ("127.0.0.1", "localhost", "::1") and host not in ALLOWED_HOSTS:
+        local_bind = cfg.get("host") in ("127.0.0.1", "localhost", "::1")
+        host = request.headers.get("host", "").rsplit(":", 1)[0].lower()
+        if local_bind and host not in ALLOWED_HOSTS:
             return JSONResponse({"error": {"code": "localhost_only", "message": "AI Local Tools is localhost-only.", "hint": ""}}, 403)
-        token = request.headers.get("x-api-token", "")
-        has_token = bool(cfg.get("api_token")) and service.token_ok(cfg, token)
-        if cfg.get("api_token") and request.url.path.startswith("/api/v1") and not has_token \
-                and not request.cookies.get("alt_csrf"):
+        has_token = bool(cfg.get("api_token")) and secrets.compare_digest(
+            str(cfg["api_token"]), request.headers.get("x-api-token", ""))
+        # Off-localhost the token is the only credential, for the UI pages
+        # too. A CSRF cookie is handed to anyone who asks, so it can never
+        # stand in for the token; on a localhost bind it only proves the
+        # request came from a page this process served.
+        if not local_bind and not has_token and request.url.path != "/api/v1/health":
+            return JSONResponse({"error": {"code": "token_required", "message": "Send X-API-Token.", "hint": "Non-localhost binds are API-only; the token lives in local config."}}, 401)
+        if local_bind and cfg.get("api_token") and request.url.path.startswith("/api/v1") \
+                and not has_token and not _csrf_issued(request.cookies.get("alt_csrf", "")):
             return JSONResponse({"error": {"code": "token_required", "message": "Send X-API-Token.", "hint": "Token lives in local config."}}, 401)
-        if request.method == "POST" and not has_token:
+        if request.method == "POST" and not has_token:  # CSRF: browsers + bundled clients
             cookie, sent = request.cookies.get("alt_csrf", ""), request.headers.get("x-csrf", "")
             if not sent and "application/x-www-form-urlencoded" in request.headers.get("content-type", ""):
                 body = await request.body()
                 from urllib.parse import parse_qs
                 sent = (parse_qs(body.decode()).get("_csrf") or [""])[0]; request._body = body
-            if not cookie or not secrets.compare_digest(cookie, sent):
+            if not _csrf_issued(cookie) or not secrets.compare_digest(cookie, sent):
                 return JSONResponse({"error": {"code": "csrf_failed", "message": "CSRF check failed.",
                     "hint": "Browser: reload. API client: GET /api/v1/health first and send the alt_csrf cookie back as X-CSRF, or set an api_token and send X-API-Token."}}, 403)
         response = await call_next(request)
-        if not request.cookies.get("alt_csrf"):
-            response.set_cookie("alt_csrf", secrets.token_urlsafe(24), httponly=False, samesite="strict")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        if not _csrf_issued(request.cookies.get("alt_csrf", "")):
+            response.set_cookie("alt_csrf", _csrf_value(), httponly=False, samesite="strict")
         return response
 
     app.include_router(make_router(store))

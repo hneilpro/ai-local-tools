@@ -4,6 +4,7 @@ and MCP server are HTTP clients. No feature lives in only one surface."""
 import secrets
 from pathlib import Path
 from . import adapters, cpu_tools
+from .core import allowed_roots_for, within_roots
 from .recipes import RECIPES, TOOL_STATUS
 
 class ApiError(Exception):
@@ -21,14 +22,12 @@ def token_ok(cfg, supplied):
     return not token or secrets.compare_digest(token, supplied or "")
 
 def allowed_roots(store):
-    roots = store.cfg.get("allowed_roots") or [str(store.data), str(store.outputs), str(Path.home())]
-    return [Path(r).expanduser().resolve() for r in roots]
+    return allowed_roots_for(store.cfg, store.data, store.outputs)
 
 def safe_path(store, raw, must_exist=False):
     if not raw: raise ApiError("path_required", "A path is required.")
-    p = Path(str(raw)).expanduser()
-    resolved = p.resolve()  # collapses ../ and follows symlinks before the check
-    if not any(resolved == r or r in resolved.parents for r in allowed_roots(store)):
+    resolved = within_roots(allowed_roots(store), raw)  # collapses ../, follows symlinks
+    if resolved is None:
         raise ApiError("path_outside_roots", f"Path is outside the configured roots: {raw}",
                        "Add its folder to allowed_roots in local config, or move the files under an allowed root.", 403)
     if must_exist and not resolved.exists():

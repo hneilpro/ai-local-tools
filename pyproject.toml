@@ -8,7 +8,7 @@ description = "Local AI image tools platform: API-first, library, queue, QA"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
-dependencies = ["fastapi","uvicorn","python-multipart","Pillow","numpy"]
+dependencies = ["fastapi>=0.167,<0.168","uvicorn>=0.56,<0.57","python-multipart>=0.0.34","Pillow>=13,<14","numpy>=2.5,<3"]
 [project.scripts]
 ai-local-tools = "ai_local_tools.cli:main"
 [tool.setuptools.packages.find]
