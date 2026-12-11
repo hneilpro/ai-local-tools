@@ -39,10 +39,15 @@ curl -N localhost:8912/api/v1/events/stream
 - `face-restore` {strength: 0.7} · `old-photo` {colorize: 0|1}
 - `document-cleanup` {contrast: 1.15} · `convert` {format: webp|png|jpg, quality: 90, longest_edge}
 - Chain: `{"project_id":1,"chain":[{"recipe":"document-cleanup"},{"recipe":"faithful-enhance"},{"recipe":"background","params":{"mode":"transparent"}}]}`
-- Scope: `project_id` (+ optional `q`, `status`, `collection`), or `asset_ids`, or `asset_id`. Optional local `callback_url`; `engine`: mock|local.
+- Scope: `project_id` (+ optional `q`, `status`, `collection`), or `asset_ids`, or `asset_id`. Optional local `callback_url`; `engine`: auto|local|kaggle|mock (mock is test/dev only), or `routing` for the same per-job override. Default comes from the persisted global mode.
+
+## Routing (read this before queueing GPU work)
+`GET /api/v1/routing` = mode + GPU busy/free/unknown with evidence + quota + Kaggle adapter state. `POST /api/v1/routing {"mode":"auto|local|kaggle"}` sets the global switch the human sees. Precedence: per-project never-upload > per-job override > global. Project policy: `POST /api/v1/projects/{id}/upload-policy {"upload_policy":"ask|allow|never"}` (default ask — Auto never uploads an ask project silently). Capabilities carry per-tool `kaggle` eligibility; dry-run carries the routing decision, why, and the quota estimate (planning allowance, labelled). A busy/ask/ineligible/never 409 carries `error.guidance`: decision, quota, eligibility, policy, and the exact Kaggle and queue-anyway local payloads — use those, do not guess. Every run stores `engine`, `routing_mode`, `routing_reason` ("Kaggle — local GPU busy"). If capabilities say the Kaggle engine is not installed, say so: Kaggle jobs fail plainly and nothing uploads. Contract: docs/kaggle-engine-interface.md.
 
 ## Other routes
 Projects/assets CRUD-read with pagination (`limit`, `offset`, `total`), upload (multipart), Ren'Py import (`adapter:"renpy"`), history recognition, export, duplicates, rename-plan, contact-sheet, installs + rollback, QA, events, queue pause/resume, run retry/cancel, before/after image URLs on every asset/output.
+
+You may submit GPU jobs freely, big batches included — there is no approval gate and dry-run is optional. Send `submitted_by` (or `X-Submitted-By`) so the queue shows who asked. Only mechanical things refuse you: GPU lease/queue, genuinely insufficient Kaggle quota, never-upload projects, ineligible tools, and hash idempotency. The owner can pause or cancel anything; a cancelled job stays cancelled, do not resubmit around it.
 
 ## Meanings and manners
 Statuses: original, queued, running, done, failed, cancelled, installed. Re-submitting identical work returns the existing run (hash idempotency) — safe to retry. Dry-run before big batches; report already-done and the estimate basis, never invent a rate. Paths must be under `allowed_roots` (403 with a hint otherwise). Originals are never modified; duplicates are review-only. Mock outputs are labelled mock — never present one as an AI result.

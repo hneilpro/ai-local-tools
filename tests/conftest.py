@@ -21,7 +21,7 @@ def cfg(tmp_path):
             "data_dir": str(tmp_path / "data"), "output_dir": str(tmp_path / "outputs"),
             "comfyui_url": "http://127.0.0.1:9", "allowed_roots": [str(tmp_path)],
             "seedvr2_unet": "seedvr2_3b_int8_convrot.safetensors",
-            "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors"}
+            "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors", "gpu_probe": "off", "gpu_label": "4090"}
 
 @pytest.fixture
 def store(cfg): return Store(cfg)

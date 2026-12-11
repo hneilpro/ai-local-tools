@@ -68,6 +68,11 @@ class Store:
             cur = self.db.execute("INSERT INTO projects(name,kind,adapter,config_json,created_at) VALUES(?,?,?,?,?)",
                 (name, kind, adapter, json.dumps(config or {}), now())); self.db.commit()
         self.event("project", cur.lastrowid, f"Project created: {name}"); return cur.lastrowid
+    def set_upload_policy(self, project_id, policy):
+        if policy not in ("ask", "allow", "never"): raise ValueError("upload_policy must be ask, allow, or never")
+        with self.lock:
+            self.db.execute("UPDATE projects SET upload_policy=? WHERE id=?", (policy, project_id)); self.db.commit()
+        return self.one("SELECT * FROM projects WHERE id=?", (project_id,))
     def collection(self, project_id, name):
         if not name: return None
         with self.lock:
@@ -91,7 +96,7 @@ class Store:
         r = self.one("SELECT * FROM recipes WHERE name=? AND version=1 AND params_json=?", (name, pj))
         r["params"] = params; return r
     # queue -------------------------------------------------------------
-    def enqueue(self, asset_id, recipe_name, overrides=None, engine=None, parent_run_id=None):
+    def enqueue(self, asset_id, recipe_name, overrides=None, engine=None, parent_run_id=None, routing_mode='', routing_reason='', submitted_by=''):
         engine = engine or self.cfg.get("engine", "mock")
         asset = self.one("SELECT * FROM assets WHERE id=?", (asset_id,)); rec = self.recipe(recipe_name, overrides)
         parent_key = ""
@@ -103,13 +108,13 @@ class Store:
             if existing["status"] in ("failed", "cancelled"): self.retry(existing["id"])
             return self.one("SELECT * FROM runs WHERE id=?", (existing["id"],))
         with self.lock:
-            cur = self.db.execute("""INSERT INTO runs(asset_id,recipe_id,engine,parent_run_id,queued_at,idempotency_key)
-                VALUES(?,?,?,?,?,?)""", (asset_id, rec["id"], engine, parent_run_id, now(), key)); self.db.commit()
+            cur = self.db.execute("""INSERT INTO runs(asset_id,recipe_id,engine,parent_run_id,queued_at,idempotency_key,routing_mode,routing_reason,submitted_by)
+                VALUES(?,?,?,?,?,?,?,?,?)""", (asset_id, rec["id"], engine, parent_run_id, now(), key, routing_mode, routing_reason, str(submitted_by)[:80])); self.db.commit()
         return self.one("SELECT * FROM runs WHERE id=?", (cur.lastrowid,))
-    def enqueue_chain(self, asset_id, steps, engine=None):
+    def enqueue_chain(self, asset_id, steps, engine=None, routing_mode='', routing_reason='', submitted_by=''):
         runs, parent = [], None
         for name, overrides in steps:
-            run = self.enqueue(asset_id, name, overrides, engine, parent); runs.append(run); parent = run["id"]
+            run = self.enqueue(asset_id, name, overrides, engine, parent, routing_mode, routing_reason, submitted_by); runs.append(run); parent = run["id"]
         return runs
     def retry(self, run_id):
         with self.lock:

@@ -22,6 +22,10 @@ API-first: every capability is a versioned REST route under `/api/v1`; the human
 
 "GPU untested" means exactly that: code complete, tested against mocks and a fake ComfyUI server, never run on the target GPU yet. `scripts/spike_local_gpu.py` is the deferred verification (version, nodes, model hashes, one timed frame, look comparison) and refuses to run while the GPU queue is busy. No speed or quality claim before it runs.
 
+## Where jobs run
+
+A switch at the top of every page: Auto (local GPU first, Kaggle free quota when it is busy), Local only, or Kaggle only — saved, with GPU busy/free and quota beside it, plus a per-job override and a per-project upload policy (ask by default / allow / never; never-upload beats everything). Every run says where it ran and why. The internal Kaggle engine package is not installed yet, so Kaggle jobs fail plainly today and nothing uploads; the contract is [docs/kaggle-engine-interface.md](docs/kaggle-engine-interface.md).
+
 ## Run
 
 ```bash

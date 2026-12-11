@@ -2,6 +2,7 @@
 the item clicked. All user text escaped."""
 import html, json
 from .recipes import TOOL_STATUS
+from . import routing
 
 def e(x): return html.escape(str(x if x is not None else ""))
 PLAIN = {"faithful-enhance":"Make it cleaner","upscale":"Make it bigger","background":"Cut the background",
@@ -11,7 +12,7 @@ def plain(recipe): return PLAIN.get(recipe, recipe)
 def eta_text(seconds):
     if not seconds: return "—"
     s = round(seconds)
-    return f"{s}s" if s < 90 else f"{round(s/60)} min" if s < 5400 else f"{s/3600:.1f} h"
+    return "under a minute" if s < 45 else f"{s}s" if s < 90 else f"{round(s/60)} min" if s < 5400 else f"{s/3600:.1f} h"
 ICONS = {
  "enhance": '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/>',
  "upscale": '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
@@ -23,6 +24,20 @@ ICONS = {
  "convert": '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
 }
 def icon(k): return f'<svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[k]}</svg>'
+
+def routing_bar(store):
+    st = routing.status(store); gpu, q, mode = st["gpu"], st["quota"], st["mode"]
+    label = store.cfg.get("gpu_label", "local GPU")
+    dot = {"busy": "queued", "free": "done", "unknown": ""}[gpu["state"]]
+    gpu_text = {"busy": f"{label} busy", "free": f"{label} free", "unknown": f"{label} state unknown"}[gpu["state"]]
+    quota_text = (f"Kaggle {q['quota_hours_remaining']:g} of {q['weekly_quota_hours']:g} h left"
+                  if q["quota_hours_remaining"] is not None else "Kaggle quota not read yet")
+    btns = "".join(f'<button name=mode value={m} class="{"primary" if m == mode else ""}" aria-pressed="{"true" if m == mode else "false"}">{t}</button>'
+                   for m, t in (("auto","Auto"),("local","Local only"),("kaggle","Kaggle only")))
+    return f"""<div class=routebar><form method=post action=/api/v1/routing class=segmented aria-label="Where jobs run">
+<span class="small muted">Run jobs</span>{btns}</form>
+<span class=status><span class="dot {dot}"></span>{e(gpu_text)}</span>
+<span class="small muted">{e(quota_text)} · resets Sat 00:00 UTC</span></div>"""
 
 def shell(store, title, body, active="library", project_id=None):
     st = store.status()
@@ -48,7 +63,7 @@ def shell(store, title, body, active="library", project_id=None):
 <button>Create project</button></form>
 <p class="small muted engine-note" style="margin-top:24px">Engine: <b>{e(engine)}</b>{' (no AI model, no GPU)' if engine=='mock' else ''}<br>
 127.0.0.1 only · on demand</p></aside>
-<main>{body}</main></div><script src=/static/app.js></script></body></html>"""
+<main>{routing_bar(store)}{body}</main></div><script src=/static/app.js></script></body></html>"""
 
 def asset_status(store, asset_id):
     if store.one("""SELECT 1 x FROM installs i JOIN outputs o ON o.id=i.output_id JOIN runs r ON r.id=o.run_id
@@ -103,6 +118,19 @@ or point it at a whole folder. Originals are never modified.</p></div>
     shown = [(a, s) for a, s in rows if (not query or query.lower() in a["rel_path"].lower())
              and (not status or s == status)]
     st = store.status(); pct = round(done / len(rows) * 100) if rows else 0
+    gpu, policy = routing.probe_gpu(store.cfg), routing.policy_of(project)
+    q = routing.quota(store.cfg, len(shown)); glabel = store.cfg.get("gpu_label", "local GPU")
+    policy_text = {"ask": "Ask before any upload (default)", "allow": "Kaggle uploads allowed",
+                   "never": "Never upload — this project stays on this machine"}[policy]
+    busy_note = ""
+    if gpu["state"] == "busy":
+        left = f"{q['quota_hours_remaining']:g} h left this week" if q["quota_hours_remaining"] is not None else "quota left not read yet"
+        busy_note = f"""<div class=route-note role=status><h2>{e(glabel)} busy — run on Kaggle free quota instead?</h2>
+<p class=muted style="margin-top:8px">{e('; '.join(gpu.get('reasons') or ['GPU in use']))}. {len(shown)} image(s) is about
+<b>{q['estimated_quota_hours']:g} quota hours</b> ({e(left)}; planning allowance, not measured).
+<br>Eligible tools: Make it cleaner, Make it bigger. This project: <b>{e(policy_text)}</b>.
+{"Kaggle is off for this project." if policy == "never" else "Pick Kaggle for this job below, or leave Auto on." if policy == "allow" else "Auto will not upload it silently — pick Kaggle for this job below to say yes once."}
+<br>The Kaggle engine is not installed yet, so a Kaggle job queues honestly and uploads nothing today.</p></div>"""
     cards = "".join(f"""<article class=card><a href=/assets/{a['id']}>
 <img src=/thumb/{a['id']} alt="{e(a['rel_path'])}" width=380 height=238 loading=lazy>
 <span class=meta><span class=name>{e(a['rel_path'].split('/')[-1])}</span>
@@ -113,7 +141,6 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <p class=muted>{done} / {len(rows)} finished · originals never modified</p>
 <div class=bar role=progressbar aria-valuenow={pct} aria-valuemin=0 aria-valuemax=100><i style="width:{pct}%"></i></div></div>
 <div class=row><span class=pill>Queue <b>{st['runs'].get('queued',0)}</b></span>
-<span class=pill>Engine <b>{e(store.cfg.get('engine','mock'))}</b></span>
 <span class=pill>Time left <b>{eta_text(st['eta_seconds'])}</b></span></div></div>
 <section class=drop data-drop data-project={pid}>
 <h2>Add images — singles or whole folders</h2>
@@ -125,6 +152,14 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <label>Or a folder path on this machine<input name=path required placeholder="<workspace>/images" size=28></label>
 <button>Import folder</button></form></div>
 <p class="small muted" data-drop-msg aria-live=polite style="margin-top:8px"></p></section>
+{busy_note}<section class=panel style="margin-bottom:24px"><h2>Where this project may run</h2>
+<p class="muted small" style="margin:8px 0 12px">Never-upload beats every other choice. Auto only uploads projects you allowed.</p>
+<form method=post action=/api/v1/projects/{pid}/upload-policy class=row>
+<label>Upload policy<select name=upload_policy>
+<option value=ask {'selected' if policy=='ask' else ''}>Ask before any upload</option>
+<option value=allow {'selected' if policy=='allow' else ''}>Allow Kaggle uploads</option>
+<option value=never {'selected' if policy=='never' else ''}>Never upload</option></select></label>
+<button>Save policy</button></form></section>
 <section><h2 style="margin-bottom:4px">Pick a tool</h2>
 <p class="muted small" style="margin-bottom:16px">Runs on every image shown below. Finished work is recognised by hash and never redone. Object removal: open an image and paint the mask.</p>
 <form method=post action=/api/v1/queue><input type=hidden name=project_id value={pid}>
@@ -132,7 +167,16 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <div class=tools>{tool_cards()}</div>
 <div class=row style="margin-top:16px"><button class=primary>Queue {len(shown)} image(s)</button>
 <label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=chain_enhance value=1 style="min-height:auto">
-Chain: enhance first, then this tool</label></div></form></section>
+Chain: enhance first, then this tool</label></div>
+<fieldset style="border:1px solid var(--color-border);border-radius:14px;padding:16px;margin-top:16px">
+<legend class=small>This job only</legend><div class=row>
+<label><input type=radio name=routing value="" checked style="min-height:auto"> Use the switch above ({e(routing.global_mode(store))})</label>
+<label><input type=radio name=routing value=auto style="min-height:auto"> Auto</label>
+<label><input type=radio name=routing value=local style="min-height:auto"> Local only</label>
+<label><input type=radio name=routing value=kaggle style="min-height:auto" {'disabled' if policy=='never' else ''}> Kaggle only</label>
+<label style="display:flex;gap:8px;align-items:center"><input type=checkbox name=queue_anyway value=1 style="min-height:auto"> Queue locally even if busy</label>
+</div><p class="small muted" style="margin-top:8px">Mock is separate test/dev only, set in local config — a routing choice here means real local or Kaggle routing.</p>
+</fieldset></form></section>
 <section><div class=top style="margin-bottom:16px"><h2>Images <span class=muted>({len(shown)})</span></h2>
 <form method=get class=row><input type=hidden name=project value={pid}>
 <label>Search<input name=q value="{e(query)}" placeholder="name or scene"></label>
@@ -182,7 +226,7 @@ def compare(store, asset_id, error="", notice=""):
 <p class="small muted" style="margin-top:8px">Result file: <span class=mono>{e(latest['opath'])}</span></p>""" if latest else \
         f'<div class=compare><img src=/api/v1/assets/{a["id"]}/image alt="{e(a["rel_path"])}" width={a["width"]} height={a["height"]}></div><p class=muted style="margin-top:12px">No result yet. Queue a tool from the library, or paint an object-removal mask below.</p>'
     history = "".join(f"""<div class=item><div class=head><span><span class="dot {r['status']}" style="display:inline-block"></span>
- <b>{e(plain(r['recipe']))}</b> · {e(r['status'])} · {e(r['engine'])}{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}</span>
+ <b>{e(plain(r['recipe']))}</b> · {e(r['status'])} · {e(r.get('routing_reason') or r['engine'])}{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}</span>
  {'<span class=muted small>'+str(r['ow'])+'×'+str(r['oh'])+'</span>' if r['oid'] else ''}</div>
 <details><summary>Detail for run {r['id']}</summary><div class=log>{e(r['error'] or 'No errors. Attempts: '+str(r['attempts'])+'. Queued '+str(r['queued_at'])+'.')}</div></details></div>"""
         for r in runs) or '<p class=muted>Nothing has run on this image yet.</p>'
@@ -258,7 +302,7 @@ def queue_page(store, error="", notice=""):
     items = "".join(f"""<div class=item><div class=head>
 <span style="display:flex;gap:12px;align-items:center"><img class=qthumb src=/thumb/{r['aid']} alt="" loading=lazy><span><span class="dot {r['status']}" style="display:inline-block"></span> <b>{e(r['rel_path'])}</b><br>
 <span class="small muted">{e(r['pname'])} · {e(plain(r['recipe']))} · {e(r['engine'])} · {e(r['status'])}
-{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}{' · chained after run '+str(r['parent_run_id']) if r['parent_run_id'] else ''}</span></span></span>
+{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}{' · chained after run '+str(r['parent_run_id']) if r['parent_run_id'] else ''}{'<br><b>'+e(r['routing_reason'])+'</b>' if r.get('routing_reason') else ''}{' · submitted by '+e(r['submitted_by']) if r.get('submitted_by') else ''}</span></span></span>
 {actions(r)}</div>
 <details {'open' if r['status']=='failed' else ''}><summary>Detail &amp; log for run {r['id']}</summary>
 <div class=log>{e(r['error'] or 'Attempts: '+str(r['attempts'])+chr(10)+'Queued: '+str(r['queued_at'])+chr(10)+'Idempotency: '+r['idempotency_key'][:16]+'… (finished work is never redone)')}</div>
@@ -327,6 +371,7 @@ def settings_page(store, health):
     body = f"""<div class=top><div><h1>Settings / GPU</h1>
 <p class=muted>On demand, 127.0.0.1 only, no login, no autostart. Port and paths live in local config, never in code.</p></div>
 <span class=pill>Engine <b>{e(store.cfg.get('engine','mock'))}</b></span></div>
+<section class=panel><h2>Routing</h2><p style="margin-top:8px">Current mode: <b>{e(routing.global_mode(store))}</b> — change it with the switch at the top of any page (one source of truth, saved). Auto tries this machine first and only overflows allowed, eligible projects. The Kaggle engine is not installed yet; nothing uploads today.</p></section>
 <section class=panel><h2>Engine status</h2>
 <p style="margin-top:8px">{'Working' if health.get('ok') else 'Not answering'} — {e(health.get('detail') or health.get('engine',''))}</p>
 <details><summary>Advanced: raw engine detail</summary><div class=log>{e(json.dumps(health, indent=2))}</div></details>

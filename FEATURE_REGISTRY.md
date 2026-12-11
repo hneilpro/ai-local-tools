@@ -24,3 +24,7 @@ Permanent IDs; removed rows stay, marked Removed.
 | F-018 | API v1 parity: capabilities, dry-run, idempotency, bulk, SSE, callbacks, errors | 2026-12-11 | DECISIONS 0001-0007 | API contract tests | Yes |
 | F-019 | MCP server and CLI as API clients | 2026-12-11 | DECISIONS 0001-0007 | MCP smoke test | Yes |
 | F-020 | Security: sandbox, token, CSRF/Host, repo scanner | 2026-12-11 | DECISIONS 0001-0007 | Escape/token/scan tests | Yes |
+| F-021 | Routing switch on every page: Auto / Local only / Kaggle only, persisted, GPU + quota hint | 2026-12-11 | DECISIONS 0009 | Flip it, reload, mode sticks; phone no overflow | Yes |
+| F-022 | GPU busy detection (VRAM, occupants, ComfyUI queue), honest unknown; Auto overflow | 2026-12-11 | DECISIONS 0009 | Busy/free/unknown tests; busy+allowed routes Kaggle | Yes |
+| F-023 | Per-project upload policy ask/allow/never; never beats job and global; per-job override | 2026-12-11 | DECISIONS 0009 | Precedence tests; never-upload 409 | Yes |
+| F-024 | Kaggle eligibility, quota estimate, 409 guidance payload, run reason, internal engine seam | 2026-12-11 | DECISIONS 0009 | Capabilities/dry-run/409 tests; fake package test | Yes |

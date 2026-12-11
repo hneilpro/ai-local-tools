@@ -10,7 +10,8 @@ from conftest import make_image
 def assets(store, pid): return store.q("SELECT * FROM assets WHERE project_id=? ORDER BY rel_path", (pid,))
 
 def test_migrations_and_wal(store):
-    assert store.one("SELECT COUNT(*) n FROM schema_migrations")["n"] == 1
+    # intentional change 2026-12-11: 002_routing adds upload policy + run routing
+    assert store.one("SELECT COUNT(*) n FROM schema_migrations")["n"] == 2
     tables = {r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"projects","collections","assets","recipes","runs","outputs","qa","targets","installs","events"} <= tables
 

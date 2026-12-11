@@ -27,7 +27,7 @@ def test_capabilities_honest(client):
     d = client.get("/api/v1/capabilities").json()
     tools = {t["recipe"]: t["status"] for t in d["tools"]}
     assert tools["document-cleanup"] == "working-cpu" and "gpu-untested" in tools["faithful-enhance"]
-    assert d["gpu"]["status"] == "unknown-deferred" and set(RECIPES) <= set(tools)
+    assert d["gpu"]["status"] == "unknown" and "spike" in d["gpu"]  # probe off in tests; never guessed and set(RECIPES) <= set(tools)
 
 def test_full_workflow_dry_run_idempotency_results(client, tmp_path):
     pid = seed(client, tmp_path)

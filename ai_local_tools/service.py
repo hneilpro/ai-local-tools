@@ -6,10 +6,12 @@ from pathlib import Path
 from . import adapters, cpu_tools
 from .core import allowed_roots_for, within_roots
 from .recipes import RECIPES, TOOL_STATUS
+from . import routing
 
 class ApiError(Exception):
-    def __init__(self, code, message, hint="", status=400):
+    def __init__(self, code, message, hint="", status=400, guidance=None):
         super().__init__(message); self.code, self.message, self.hint, self.status = code, message, hint, status
+        self.guidance = guidance
 
 def check_bind(cfg):
     local = cfg.get("host", "127.0.0.1") in ("127.0.0.1", "localhost", "::1")
@@ -64,23 +66,27 @@ def capabilities(store):
         kind = status_map.get(name) or ("interface-only" if "interface only" in label else
                "mock-working-gpu-untested" if "GPU untested" in label else "mock-working-template-needed")
         tools.append({"recipe": name, "tool": params["tool"], "version": 1,
-                      "status": kind, "status_detail": label, "default_params": params})
+                      "status": kind, "status_detail": label, "default_params": params,
+                      "kaggle": routing.eligibility(name)})
     tools += [{"recipe": n, "tool": n, "version": 1, "status": "working-cpu",
-               "status_detail": "Working (CPU)", "default_params": {}}
+               "status_detail": "Working (CPU)", "default_params": {}, "kaggle": routing.eligibility(n)}
               for n in ("near-duplicates", "contact-sheet", "batch-rename-plan")]
     return {"name": "AI Local Tools", "api_version": "v1", "tools": tools,
             "engines": [{"name": "mock", "detail": "deterministic Pillow, no AI model"},
-                        {"name": "local", "detail": "ComfyUI SeedVR2 + BiRefNet subprocess + edit graph templates"}],
+                        {"name": "local", "detail": "ComfyUI SeedVR2 + BiRefNet subprocess + edit graph templates"},
+                        {"name": "kaggle", "detail": "internal ai_local_tools.kaggle package; routing live, engine not installed yet"},
+                        {"name": "auto", "detail": "local GPU first, Kaggle when busy (allowed, eligible projects only)"}],
+            "routing": routing.status(store),
             "active_engine": store.cfg.get("engine", "mock"),
             "models": {"birefnet": BiRefNetEngine(store.cfg).health(),
                        "seedvr2_unet": store.cfg.get("seedvr2_unet"), "seedvr2_vae": store.cfg.get("seedvr2_vae"),
                        "graph_templates": list((store.cfg.get("graph_templates") or {}).keys())},
-            "gpu": {"status": "unknown-deferred",
-                    "detail": "No GPU claim until scripts/spike_local_gpu.py runs on the target machine."},
+            "gpu": {**routing.probe_gpu(store.cfg), "status": routing.probe_gpu(store.cfg)["state"],
+                    "spike": "Tool quality/speed still unclaimed until scripts/spike_local_gpu.py runs on the target machine."},
             "limits": {"max_upload_mb": 64, "max_upscale_longest_edge": 8192, "bind": store.cfg.get("host")},
             "chaining": "POST /api/v1/queue with chain:[{recipe,params},...]"}
 
-def dry_run(store, project_id, recipe, params=None, engine=None):
+def dry_run(store, project_id, recipe, params=None, engine=None, routing_mode=None, queue_anyway=False):
     assets = store.q("SELECT * FROM assets WHERE project_id=?", (project_id,))
     rec = store.recipe(recipe, params); engine = engine or store.cfg.get("engine", "mock")
     done = 0
@@ -91,10 +97,16 @@ def dry_run(store, project_id, recipe, params=None, engine=None):
         if r and r["status"] == "done": done += 1
     st = store.status(); rate = st["measured_seconds_per_image"]
     todo = len(assets) - done
+    requested = routing_mode if routing_mode in routing.MODES else (engine if engine in routing.MODES else None)
+    project = store.one("SELECT * FROM projects WHERE id=?", (project_id,))
+    decision = ({"engine": "mock", "reason": "Mock — test/dev engine", "mode": "mock", "blocked": False}
+                if engine == "mock" or (not requested and store.cfg.get("engine") == "mock")
+                else routing.decide(store, project, recipe, max(todo, 1), requested, queue_anyway))
     return {"project_id": project_id, "recipe": recipe, "engine": engine, "total": len(assets),
             "already_done": done, "to_run": todo,
             "estimated_seconds": round(rate * todo, 1) if rate else None,
             "estimate_basis": "measured rate on this machine" if rate else "unknown: nothing measured yet, no invented number",
             "estimated_storage_mb": round(sum(a["bytes"] for a in assets) / 1048576 * 4, 1),
             "storage_basis": "rough: 4x source bytes for PNG keepers",
-            "model_needed": TOOL_STATUS.get(recipe, "")}
+            "model_needed": TOOL_STATUS.get(recipe, ""), "routing": decision,
+            "quota": decision.get("quota") or routing.quota(store.cfg, todo)}

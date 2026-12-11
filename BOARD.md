@@ -1,2 +1,2 @@
 # BOARD — AI Local Tools (bounded)
-Now: v1 built, mock/CPU verified. Next: GPU spike on the target machine, then install + panel tile. Later: tiled upscale, WebP policy, overflow engine, video. Blocked: nothing; GPU work waits for a free GPU by design.
+Now: v1 built, mock/CPU verified; routing live (Auto/Local/Kaggle switch, busy detection, upload policy, 409 guidance), Kaggle engine package not installed yet. Next: ai_local_tools.kaggle merge to docs/kaggle-engine-interface.md, GPU spike on the target machine, then install + panel tile. Later: tiled upscale, WebP policy, video. Blocked: nothing; GPU work waits for a free GPU by design. The separate overflow repo retires only after the tested merge and the owner's word.

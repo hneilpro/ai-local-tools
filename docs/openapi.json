@@ -44,6 +44,82 @@
         }
       }
     },
+    "/api/v1/routing": {
+      "get": {
+        "tags": [
+          "AI Local Tools v1"
+        ],
+        "summary": "Get Routing",
+        "operationId": "get_routing_api_v1_routing_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AI Local Tools v1"
+        ],
+        "summary": "Set Routing",
+        "operationId": "set_routing_api_v1_routing_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{pid}/upload-policy": {
+      "post": {
+        "tags": [
+          "AI Local Tools v1"
+        ],
+        "summary": "Upload Policy",
+        "operationId": "upload_policy_api_v1_projects__pid__upload_policy_post",
+        "parameters": [
+          {
+            "name": "pid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Pid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "tags": [
@@ -1214,12 +1290,34 @@
         ],
         "summary": "Stream",
         "operationId": "stream_api_v1_events_stream_get",
+        "parameters": [
+          {
+            "name": "max_seconds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 3600,
+              "title": "Max Seconds"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
               }
             }
           }

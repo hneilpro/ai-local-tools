@@ -34,8 +34,9 @@ def create_app(cfg=None, start_worker=True):
 
     @app.exception_handler(ApiError)
     async def api_error(request, exc):
-        return JSONResponse({"error": {"code": exc.code, "message": exc.message, "hint": exc.hint}},
-                            status_code=exc.status)
+        err = {"code": exc.code, "message": exc.message, "hint": exc.hint}
+        if getattr(exc, "guidance", None): err["guidance"] = exc.guidance
+        return JSONResponse({"error": err}, status_code=exc.status)
 
     @app.exception_handler(ValueError)
     async def bad_value(request, exc):

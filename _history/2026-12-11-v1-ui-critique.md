@@ -18,3 +18,13 @@ Defects found in this pass and fixed same pass:
 3. Queue thumbnail placeholder used a raw colour -> surface-raised token.
 Re-captured library and queue (inline detail open) on the fixed code: zero console errors, zero horizontal overflow. CSS/JS still inside budget.
 Unchecked, unchanged: live GPU states, real Windows launcher, axe scan.
+
+## Routing pass — 2026-12-11
+Rendered busy state (configured override, synthetic data) at 1600/900/390 plus queue with a routed Kaggle job: zero console errors, zero horizontal overflow at every width, switch wraps cleanly on phone, current mode filled amber, GPU dot+words and quota beside it.
+Defects found and fixed same pass:
+1. "Engine mock" pill beside the routing switch read as a second, conflicting answer -> removed; sidebar keeps the dev-engine note.
+2. Upload policy said twice (select + pill) -> pill removed.
+3. Pre-routing runs repeated a bare "mock" line -> reason line only when a reason was stored.
+4. Busy note was one dense wall -> evidence, eligibility/policy, and engine state on separate lines.
+5. "Time left 0s" for sub-second estimates -> "under a minute".
+Unchecked: real GPU probe on the target machine, real Kaggle dispatch (engine package not installed yet), axe scan.

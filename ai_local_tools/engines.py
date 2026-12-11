@@ -207,10 +207,59 @@ class LocalEngine:
         if p["tool"] in ("enhance", "upscale"): return self.comfy.run(s, p, d)
         return self.comfy.run_template(s, p, d)
 
+class KaggleEngine:
+    """Seam for the internal ai_local_tools.kaggle package (quota gate,
+    validators, templates, generation modes, one parameterized
+    notebook — merged in, not a separate repo). Full contract:
+    docs/kaggle-engine-interface.md. The package provides
+    KaggleEngine(cfg) with health() / quota(frames) / estimate(asset,
+    params) / dispatch(manifest) -> job_id / poll(job_id) /
+    pull_verify(job_id, dest) -> {path, sha256} / run(source, params,
+    dest) / cancel(). run() is dispatch+poll+pull_verify for one frame;
+    this app then temp-then-renames, hash-verifies and QA's the result
+    exactly like a local run, engine='kaggle' on the run. The token
+    comes from secure local config only, never repo, logs, or manifest.
+    Absent package = honest failure; a dispatch is never faked."""
+    name = "kaggle"
+    def __init__(self, cfg): self.cfg = cfg; self._impl = None; self._tried = False
+    def _load(self):
+        if self._tried: return self._impl
+        self._tried = True
+        mod = self.cfg.get("_kaggle_module")  # test injection only
+        if mod is None:
+            try:
+                from . import kaggle as mod
+            except ImportError:
+                return None
+        self._impl = mod.KaggleEngine(self.cfg); return self._impl
+    def health(self):
+        impl = self._load()
+        if impl is None:
+            return {"engine": "kaggle", "ok": False, "installed": False, "dispatch_wired": False,
+                    "token_configured": bool(self.cfg.get("kaggle_token_configured")),
+                    "detail": "Kaggle engine not installed yet (ai_local_tools.kaggle absent). "
+                              "Routing, estimates and guidance work; nothing uploads."}
+        return {"installed": True, **impl.health()}
+    def estimate(self, asset, params):
+        impl = self._load()
+        if impl: return impl.estimate(asset, params)
+        from .routing import quota
+        return {"seconds": None, "quota": quota(self.cfg, 1)}
+    def cancel(self):
+        impl = self._load(); return impl.cancel() if impl else True
+    def run(self, source, params, dest):
+        impl = self._load()
+        if impl is None:
+            raise RuntimeError("Kaggle engine not installed yet (ai_local_tools.kaggle absent). "
+                               "Nothing was uploaded.")
+        return impl.run(source, params, dest)
+
+
 def get_engine(name, cfg):
     if name == "mock": return MockEngine()
     if name == "local": return LocalEngine(cfg)
-    raise ValueError(f"unknown engine {name!r} (mock|local)")
+    if name == "kaggle": return KaggleEngine(cfg)
+    raise ValueError(f"unknown engine {name!r} (mock|local|kaggle)")
 
 class GpuLease:
     """One GPU job at a time. Mock/no-op friendly; the live dance (queue
@@ -218,7 +267,9 @@ class GpuLease:
     because it cannot be verified without the machine."""
     def __init__(self, store, engine_name): self.store, self.engine_name = store, engine_name
     def __enter__(self):
-        if self.engine_name != "mock" and self.store.kv_get("gpu_lease"):
+        if self.engine_name == "local" and self.store.kv_get("gpu_lease"):
             raise RuntimeError("GPU lease already held")
-        self.store.kv_set("gpu_lease", self.engine_name); return self
-    def __exit__(self, *a): self.store.kv_set("gpu_lease", "")
+        if self.engine_name == "local": self.store.kv_set("gpu_lease", self.engine_name)
+        return self
+    def __exit__(self, *a):
+        if self.engine_name == "local": self.store.kv_set("gpu_lease", "")

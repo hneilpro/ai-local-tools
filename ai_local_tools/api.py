@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
-from . import adapters, cpu_tools, service
+from . import adapters, cpu_tools, routing, service
 from .service import ApiError
 
 def make_router(store):
@@ -34,6 +34,25 @@ def make_router(store):
     def health(): return {"ok": True, "name": "AI Local Tools", "api_version": "v1", **store.status()}
     @r.get("/capabilities")
     def caps(): return service.capabilities(store)
+    @r.get("/routing")
+    def get_routing(): return routing.status(store)
+    @r.post("/routing")
+    async def set_routing(request: Request):
+        d, form = await payload(request)
+        try: routing.set_global_mode(store, str(d.get("mode", "")))
+        except ValueError as e: raise ApiError("bad_routing_mode", str(e))
+        from urllib.parse import urlparse
+        ref = urlparse(request.headers.get("referer", ""))
+        back = (ref.path + ("?" + ref.query if ref.query else "")) if ref.path.startswith("/") and not ref.path.startswith("//") else "/"
+        return reply(routing.status(store), form, back)
+    @r.post("/projects/{pid}/upload-policy")
+    async def upload_policy(pid: int, request: Request):
+        project_or_404(pid); d, form = await payload(request)
+        policy = d.get("upload_policy") or ("never" if str(d.get("never_upload")).lower() in ("1","true","yes") else None)
+        try: row = store.set_upload_policy(pid, str(policy or ""))
+        except ValueError as e: raise ApiError("bad_upload_policy", str(e))
+        return reply({**row, "never_upload": row["upload_policy"] == "never"}, form,
+                     f"/?project={pid}&notice=Upload+policy+saved:+{row['upload_policy']}.")
     @r.get("/projects")
     def projects(limit: int = 100, offset: int = 0):
         rows = store.q("""SELECT p.*,COUNT(a.id) assets FROM projects p LEFT JOIN assets a
@@ -156,7 +175,8 @@ def make_router(store):
     async def dry(request: Request):
         d, _ = await payload(request)
         return service.dry_run(store, int(d["project_id"]), d.get("recipe", "faithful-enhance"),
-                               d.get("params"), d.get("engine"))
+                               d.get("params"), d.get("engine"), d.get("routing"),
+                               str(d.get("queue_anyway")).lower() in ("1","true","yes"))
     @r.post("/queue", status_code=201)
     async def queue(request: Request):
         d, form = await payload(request)
@@ -166,8 +186,10 @@ def make_router(store):
             return reply({"runs": [service.run_row(store, store.one("SELECT * FROM runs WHERE id=?", (i,)))
                                    for i in ids], "idempotent_replay": True}, form, "/queue", 201)
         recipe = d.get("recipe", "faithful-enhance")
-        if d.get("engine") not in (None, "", "mock", "local"):
-            raise ApiError("bad_engine", "Engine must be mock or local.")
+        if d.get("engine") not in (None, "", "mock", "local", "kaggle", "auto"):
+            raise ApiError("bad_engine", "Engine must be auto, local, kaggle, or mock (test/dev).")
+        if d.get("routing") not in (None, "", "auto", "local", "kaggle"):
+            raise ApiError("bad_routing_mode", "Routing must be auto, local, or kaggle.")
         params = d.get("params") if isinstance(d.get("params"), dict) else _form_params(recipe, d)
         params = {k: v for k, v in params.items() if k != "mask_path"}  # masks arrive by upload only
         if d.get("asset_ids"): ids = [int(x) for x in d["asset_ids"]]
@@ -186,20 +208,48 @@ def make_router(store):
         chain = d.get("chain")
         if form and d.get("chain_enhance") and recipe != "faithful-enhance":
             chain = [{"recipe": "faithful-enhance"}, {"recipe": recipe, "params": params}]
+        # Routing, once per project in the batch. Mock stays a separate
+        # test/dev engine: configured mock + no explicit choice = mock.
+        requested = d.get("routing") or (d.get("engine") if d.get("engine") in routing.MODES else None)
+        decisions = {}
+        if ids and d.get("engine") != "mock" and (requested or store.cfg.get("engine") != "mock"):
+            by_project = {}
+            for aid in ids:
+                a = store.one("SELECT project_id FROM assets WHERE id=?", (aid,))
+                if not a: raise ApiError("asset_not_found", f"No asset {aid}.", status=404)
+                by_project.setdefault(a["project_id"], []).append(aid)
+            for pid2, pids in by_project.items():
+                dec = routing.decide(store, project_or_404(pid2), recipe, len(pids), requested,
+                                     str(d.get("queue_anyway")).lower() in ("1","true","yes"), chain=bool(chain))
+                if dec["blocked"]:
+                    clean = {k: v for k, v in d.items() if k not in ("_csrf", "engine", "routing", "queue_anyway")
+                             and isinstance(v, (str, int, float, bool, list, dict))}
+                    if form:
+                        return RedirectResponse("/?" + urlencode({"project": pid2, "error":
+                            dec["reason"] + " Pick Kaggle or queue locally anyway below."}), status_code=303)
+                    raise ApiError(dec["code"], dec["reason"],
+                        "See error.guidance for the exact Kaggle and local payloads, quota, and policy.",
+                        409, guidance=routing.guidance(dec, clean))
+                decisions.update({aid: dec for aid in pids})
         runs = []
         for aid in ids:
+            dec = decisions.get(aid)
+            eng = dec["engine"] if dec else (d.get("engine") if d.get("engine") in ("mock","local","kaggle") else None)
+            rmode, rreason = (dec["mode"], dec["reason"]) if dec else ("mock", "Mock — test/dev engine")
+            who = str(d.get("submitted_by") or request.headers.get("x-submitted-by") or ("UI" if form else ""))[:80]
             if chain:
                 runs += store.enqueue_chain(aid, [(c["recipe"],
                     {k: v for k, v in (c.get("params") or {}).items() if k != "mask_path"}) for c in chain],
-                    d.get("engine") or None)
+                    eng, rmode, rreason, who)
             else:
-                runs.append(store.enqueue(aid, recipe, params, d.get("engine") or None))
+                runs.append(store.enqueue(aid, recipe, params, eng, None, rmode, rreason, who))
         if d.get("callback_url"):
             _check_callback(str(d["callback_url"]))
             store.kv_set(f"callback:{','.join(str(x['id']) for x in runs)}", str(d["callback_url"]))
         store.set_paused(False)
         if idem: store.kv_set(f"idem:{idem}", json.dumps([x["id"] for x in runs]))
-        return reply({"queued": len(ids), "runs": [service.run_row(store, x) for x in runs]},
+        return reply({"queued": len(ids), "routing": list({id(x): x for x in decisions.values()}.values()),
+                      "runs": [service.run_row(store, x) for x in runs]},
                      form, f"/queue?notice=Queued+{len(ids)}+image(s).", 201)
     @r.get("/queue")
     def queue_status(): return store.status()

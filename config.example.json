@@ -4,9 +4,18 @@
   "engine": "mock",
   "data_dir": "data",
   "output_dir": "<workspace>/Outputs/AILocalTools",
-  "allowed_roots": ["<workspace>"],
+  "allowed_roots": [
+    "<workspace>"
+  ],
   "api_token": "",
   "comfyui_url": "http://127.0.0.1:8188",
   "birefnet_model": "<workspace>/models/birefnet.onnx",
-  "graph_templates": {"expand": "<workspace>/graphs/expand.json", "inpaint": "<workspace>/graphs/inpaint.json"}
+  "graph_templates": {
+    "expand": "<workspace>/graphs/expand.json",
+    "inpaint": "<workspace>/graphs/inpaint.json"
+  },
+  "routing_mode": "auto",
+  "gpu_label": "local GPU",
+  "kaggle_quota_hours_remaining": null,
+  "kaggle_token_configured": false
 }

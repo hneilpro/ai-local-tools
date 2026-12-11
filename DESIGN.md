@@ -31,7 +31,7 @@ Surface lightening + border, never shadow alone on black. Radius 6/10/14. Transi
 Plain and specific. Errors say what happened and what to do next. Status words: original, queued, running, done, failed, installed. Honest tool status on every card.
 
 ## Components
-Tool card (radio, icon, plain title, status line, options), image card (thumb, name, collection, dimensions, dot+label), drop panel, compare slider (drag + range + flip + 1:1 + checkerboard), mask stage, queue item with inline `<details>` log, stat, pill, progress bar, empty state. Touch targets >=44px; keyboard reachable; labels on every control.
+Tool card (radio, icon, plain title, status line, options), image card (thumb, name, collection, dimensions, dot+label), drop panel, compare slider (drag + range + flip + 1:1 + checkerboard), mask stage, queue item with inline `<details>` log, stat, pill, progress bar, empty state, routing bar (segmented Auto/Local only/Kaggle only at the top of every page, current mode filled, GPU dot+words and quota hint beside it, wraps on phone — never buried in settings), busy note (plain choice, quota estimate, project policy, honest engine state), per-job routing fieldset. Touch targets >=44px; keyboard reachable; labels on every control.
 
 ## Budgets
 CSS <= 14 KB, JS <= 8 KB, zero CDN, zero webfonts. LCP <= 1s locally.

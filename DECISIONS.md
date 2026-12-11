@@ -72,3 +72,21 @@ Independent review before the public push. 0006 called GFPGAN "Apache-2.0, third
 GFPGAN stays interface-only until its licence is settled. Non-localhost binds are API-only behind the token (UI included); CSRF cookies are process-signed; every resolved file path, manifest path, and rollback target is checked against allowed_roots; history installs are never deleted; recipe tool/label are immutable and enums validated; default roots are the data/output folders only, never home. Scanner fails on oversized/binary files and covers JSON/.env/YAML secrets, JWTs, private IPs, UNC and forward-slash drive paths, archives, and keys. Regression tests cover each exploit.
 ### Consequences
 Setting allowed_roots is now required to import real folders. A non-localhost bind no longer serves the human UI.
+
+## 0009 — Kaggle merged in as an engine, with a manual switch and Auto
+- Date: 2026-12-11 · Status: Accepted (routing live; engine package landing next)
+### Context
+The local GPU is often busy with other work, and free Kaggle quota (30 GPU h/week, 2x T4 15 GiB, reset Saturday 00:00 UTC, no rollover) sat in a separate overflow repo. A separate repo meant two trackers, two QA paths, and an adapter seam across a repo boundary. The owner asked for both: an Auto mode and a visible manual toggle to switch and choose.
+### Decision
+Kaggle becomes internal: `ai_local_tools/kaggle/` (quota gate, validators, templates, generation modes, one parameterized notebook) behind the contract in docs/kaggle-engine-interface.md; the separate overflow repo is retired only after the merge is tested and the owner says so — not deleted on assumption. Routing now: persisted global Auto / Local only / Kaggle only with a segmented switch at the top of every page (GPU busy/free/unknown + quota hint beside it), per-job override at submit in UI and API, per-project upload policy (ask default / allow / never). Precedence: never-upload > per-job > global. Auto tries the local GPU first and overflows only allowed, Kaggle-eligible projects when it is busy; unknown GPU state never triggers an upload, and "ask" projects get a 409 with the exact explicit-Kaggle payload. Busy detection is nvidia-smi VRAM/occupants + ComfyUI queue, injectable, honest off-machine. Every run stores where it ran and why. Estimates are labelled planning allowances until measured. Mock stays a separate test/dev engine. No content ceiling is coded here: eligibility is hardware/recipe proof, privacy is the project flag, owner policy lives outside.
+### Consequences
+One tracker and QA path for local and Kaggle results. Until `ai_local_tools.kaggle` lands, Kaggle jobs queue with their reason and fail plainly ("not installed yet", nothing uploaded) — dispatch is never faked. F-021..F-024.
+
+## 0010 — AIs submit GPU jobs freely; safeguards are mechanical
+- Date: 2026-12-11 · Status: Accepted, owner's explicit pick
+### Context
+Open question from the routing design: may the owner's AIs start GPU jobs through the API freely, or do big batches need his OK first?
+### Decision
+Freely. No approval state, no batch-size gate, local or Kaggle-routed, dry-run available but never mandatory. What refuses work is mechanical only: the GPU lease and queue (one local GPU job at a time; the rest queue or overflow per mode), the Kaggle quota gate when quota is genuinely insufficient (estimate, remaining and reset in the error), per-project never-upload, tool eligibility, and hash idempotency so re-submits never redo finished work. Every job is visible in the queue with its routing reason and submitter where known (`submitted_by` / `X-Submitted-By`), and the owner can pause or cancel anything at any time.
+### Consequences
+An AI that gets a 409 got a mechanical answer with exact alternatives, not a request to go ask a human. F-024.

@@ -4,4 +4,5 @@ Start: GET /api/v1/capabilities (honest per-tool status), GET /api/openapi.json
 Guide: docs/AI_GUIDE.md in the repo. MCP: python -m ai_local_tools.mcp_server
 Workflow: create project -> import folder or upload -> POST /api/v1/dry-run -> POST /api/v1/queue (Idempotency-Key) -> poll /api/v1/queue or SSE /api/v1/events/stream -> GET /api/v1/runs for exact paths, sha256, QA.
 Recipes: faithful-enhance, upscale, background, expand-canvas, object-remove (mask upload), face-restore, document-cleanup, old-photo, convert. Chaining supported.
+Routing: GET/POST /api/v1/routing (auto|local|kaggle, persisted); per-job engine auto|local|kaggle on queue; 409s carry error.guidance with exact payloads. Kaggle engine may be not-installed — read capabilities.
 Rules: GPU tools may be untested — read capabilities and say so. Mock is not AI. Originals never modified. Paths sandboxed to allowed_roots.

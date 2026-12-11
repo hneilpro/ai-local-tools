@@ -9,6 +9,10 @@ DEFAULTS = {
     "birefnet_model": "", "birefnet_python": "", "gpu_idle_stop_minutes": 10,
     "seedvr2_unet": "seedvr2_3b_int8_convrot.safetensors",
     "seedvr2_vae": "seedvr2_ema_vae_fp16.safetensors",
+    "routing_mode": "auto", "gpu_label": "local GPU", "gpu_busy_vram_gb": 4,
+    "gpu_busy_queue_length": 1, "kaggle_weekly_quota_hours": 30,
+    "kaggle_quota_hours_remaining": None, "kaggle_planning_seconds_per_frame": 120,
+    "kaggle_session_overhead_minutes": 10, "kaggle_token_configured": False,
 }
 
 def load_config(path=None):
