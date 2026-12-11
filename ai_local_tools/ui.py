@@ -272,6 +272,13 @@ def qa_page(store):
         JOIN recipes rc ON rc.id=r.recipe_id LEFT JOIN qa q ON q.output_id=o.id
         GROUP BY o.id ORDER BY (MAX(q.verdict)='flag') DESC,o.id DESC LIMIT 300""")
     flagged = [r for r in rows if r["verdict"] == "flag"]
+    from . import qa as qa_mod
+    seq = store.q("""SELECT o.path,a.rel_path FROM outputs o JOIN runs r ON r.id=o.run_id
+        JOIN assets a ON a.id=r.asset_id WHERE r.status='done' ORDER BY a.project_id,a.rel_path""")
+    jumps = qa_mod.flicker([x["path"] for x in seq]) if len(seq) > 1 else []
+    flicker_html = ('<section class=panel><h2>Consecutive-frame flicker</h2><div class=log>' +
+        e(chr(10).join(f"{seq[j['index']]['rel_path']}: brightness jump {j['jump']}" for j in jumps)
+          or "No brightness jumps over the threshold.") + '</div></section>')
     trs = "".join(f"""<tr><td><a href=/assets/{r['aid']}>{e(r['rel_path'])}</a></td><td>{e(r['recipe'])}</td>
 <td>{e(r['md'] if r['md'] is not None else '—')}</td><td>{e(r['ms'] if r['ms'] is not None else '—')}</td>
 <td>{e(r['psnr'] if r['psnr'] is not None else '—')}</td><td>{e(r['un'] if r['un'] is not None else '—')}</td>
@@ -279,7 +286,7 @@ def qa_page(store):
     body = f"""<div class=top><div><h1>QA</h1><p class=muted>Outliers first, so thousands of frames become a short list.
 Mean shift catches relighting; unchanged % catches drift. Flicker is checked per collection from consecutive means.</p></div>
 <span class=pill>Flagged <b>{len(flagged)}</b> / {len(rows)}</span></div>
-{'<section class="panel scroll"><table><thead><tr><th>Image</th><th>Tool</th><th>Mean delta</th><th>Mean shift</th><th>PSNR</th><th>Unchanged %</th><th>Verdict</th></tr></thead><tbody>'+trs+'</tbody></table></section>' if rows else '<div class=empty><h2>No results to check yet</h2><p>Run a tool and QA numbers land here automatically.</p></div>'}"""
+{'<section class="panel scroll"><table><thead><tr><th>Image</th><th>Tool</th><th>Mean delta</th><th>Mean shift</th><th>PSNR</th><th>Unchanged %</th><th>Verdict</th></tr></thead><tbody>'+trs+'</tbody></table></section>' if rows else '<div class=empty><h2>No results to check yet</h2><p>Run a tool and QA numbers land here automatically.</p></div>'}{flicker_html if rows else ''}"""
     return shell(store, "QA", body, "qa")
 
 def duplicates_page(store, groups, project_id=None):
