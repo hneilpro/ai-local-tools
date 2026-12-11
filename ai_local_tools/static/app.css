@@ -88,4 +88,9 @@ padding:2px var(--space-md);border-radius:999px;font-size:var(--text-sm);z-index
 .stat b{font-size:var(--text-xl);display:block}.stat span{color:var(--color-text-muted);font-size:var(--text-sm)}
 table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}th,td{text-align:left;padding:var(--space-md);border-bottom:1px solid var(--color-border)}
 th{color:var(--color-text-muted);font-weight:600}.scroll{overflow-x:auto}
+input[type=file]::file-selector-button{min-height:44px;margin-right:var(--space-md);padding:var(--space-xs) var(--space-lg);
+border:1px solid var(--color-accent);border-radius:var(--radius-sm);background:var(--color-surface-raised);
+color:var(--color-text);font:600 var(--text-sm) "Segoe UI",system-ui,sans-serif;cursor:pointer}
+.qthumb{width:96px;height:60px;object-fit:cover;border-radius:var(--radius-sm);border:1px solid var(--color-border);flex:none;background:var(--color-surface-raised)}
+@media(max-width:640px){.tag-detail{display:none}.qthumb{width:72px;height:48px}}
 }

@@ -9,3 +9,12 @@ Defects found and fixed same pass:
 5. Sidebar input/button touched the divider -> full-width, min-width 0.
 6. Favicon 404 console errors -> inline SVG icon.
 Unchecked: live GPU states (no GPU by design), axe scan (no tooling installed; keyboard labels/focus built in, manual pass via tab order in markup), real Windows launcher.
+
+## Audit closeout pass — 2026-12-11
+Independent-audit fixes reviewed against rendered screenshots (library, queue with inline log open, QA, compare full+phone, mask phone painted, settings): plain tool names and QA labels everywhere, queue/QA thumbnails, human time-left, disabled preview tools before a project exists, raw engine JSON behind Advanced, folder-drop readEntries batching (big folders no longer truncate), mask paint no longer drags/selects the image, parallel-read regression test.
+Defects found in this pass and fixed same pass:
+1. Queue pill claimed "Running by itself" with 0 queued/0 running -> "Idle — starts by itself" when idle, running label only when busy.
+2. File-picker button 36px, under the 44px touch floor in DESIGN.md -> 44px.
+3. Queue thumbnail placeholder used a raw colour -> surface-raised token.
+Re-captured library and queue (inline detail open) on the fixed code: zero console errors, zero horizontal overflow. CSS/JS still inside budget.
+Unchecked, unchanged: live GPU states, real Windows launcher, axe scan.

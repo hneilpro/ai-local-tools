@@ -9,7 +9,9 @@ async function walk(entry, out) {
   if (entry.isFile) out.push(await new Promise(r => entry.file(r)));
   else if (entry.isDirectory) {
     const rd = entry.createReader();
-    for (const e of await new Promise(r => rd.readEntries(r))) await walk(e, out);
+    let batch;  // readEntries returns batches; loop until empty or big folders truncate
+    while ((batch = await new Promise(r => rd.readEntries(r))).length)
+      for (const e of batch) await walk(e, out);
   }
 }
 async function upload(files) {

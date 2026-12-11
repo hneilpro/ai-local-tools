@@ -154,3 +154,13 @@ def test_export_transparency(store, project, tmp_path):
     store.enqueue(a["id"], "background", {"mode": "transparent"}); store.run_all()
     copied = adapters.export_folder(store, project, tmp_path / "exp")
     assert Image.open(copied[0]).mode == "RGBA"
+
+def test_parallel_reads_do_not_crash_shared_connection(store, project):
+    # Regression (independent audit): unlocked q/one on the shared connection
+    # gave intermittent 500s when a browser loaded thumbnails in parallel.
+    from concurrent.futures import ThreadPoolExecutor
+    ids = [a["id"] for a in assets(store, project)]
+    def read(i):
+        return store.one("SELECT id FROM assets WHERE id=?", (ids[i % len(ids)],))["id"]
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        assert len(list(ex.map(read, range(400)))) == 400

@@ -4,6 +4,14 @@ import html, json
 from .recipes import TOOL_STATUS
 
 def e(x): return html.escape(str(x if x is not None else ""))
+PLAIN = {"faithful-enhance":"Make it cleaner","upscale":"Make it bigger","background":"Cut the background",
+ "expand-canvas":"Expand the canvas","object-remove":"Remove an object","face-restore":"Fix faces",
+ "document-cleanup":"Clean a document","old-photo":"Restore an old photo","convert":"Convert format"}
+def plain(recipe): return PLAIN.get(recipe, recipe)
+def eta_text(seconds):
+    if not seconds: return "—"
+    s = round(seconds)
+    return f"{s}s" if s < 90 else f"{round(s/60)} min" if s < 5400 else f"{s/3600:.1f} h"
 ICONS = {
  "enhance": '<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/>',
  "upscale": '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
@@ -85,7 +93,7 @@ def library(store, project_id=None, query="", status="", error="", notice=""):
 <p class=muted>Enhance, upscale, cut out backgrounds, expand, clean up — tracked, resumable, local.</p></div></div>
 <div class=empty><h2>Start with a project</h2><p>Create one on the left, then drag in single images<br>
 or point it at a whole folder. Originals are never modified.</p></div>
-<section style="margin-top:32px"><h2 style="margin-bottom:16px">The tools</h2><div class=tools>{tool_cards()}</div></section>"""
+<section style="margin-top:32px"><h2 style="margin-bottom:4px">The tools</h2><p class="muted small" style="margin-bottom:16px">Preview only — create a project above and these switch on.</p><fieldset disabled style="border:0;padding:0;margin:0;opacity:.65"><div class=tools>{tool_cards()}</div></fieldset></section>"""
         return shell(store, "Library", body)
     project = next((p for p in projects if p["id"] == project_id), projects[0]); pid = project["id"]
     assets = store.q("""SELECT a.*,c.name coll FROM assets a LEFT JOIN collections c ON c.id=a.collection_id
@@ -106,7 +114,7 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <div class=bar role=progressbar aria-valuenow={pct} aria-valuemin=0 aria-valuemax=100><i style="width:{pct}%"></i></div></div>
 <div class=row><span class=pill>Queue <b>{st['runs'].get('queued',0)}</b></span>
 <span class=pill>Engine <b>{e(store.cfg.get('engine','mock'))}</b></span>
-<span class=pill>ETA <b>{str(st['eta_seconds'])+'s' if st['eta_seconds'] else '—'}</b></span></div></div>
+<span class=pill>Time left <b>{eta_text(st['eta_seconds'])}</b></span></div></div>
 <section class=drop data-drop data-project={pid}>
 <h2>Add images — singles or whole folders</h2>
 <p class=muted style="margin:8px 0 16px">Drag images or a folder anywhere onto this panel, pick them, or import a folder in place (nothing is moved).</p>
@@ -153,12 +161,15 @@ def compare(store, asset_id, error="", notice=""):
         WHERE r.asset_id=? ORDER BY r.id DESC""", (asset_id,))
     latest = next((r for r in runs if r["oid"]), None)
     qa = {r["metric"]: r["value"] for r in store.q("SELECT * FROM qa WHERE output_id=?", (latest["oid"],))} if latest else {}
-    stats = "".join(f'<div class=stat><b>{e(v)}</b><span>{e(k.replace("_"," "))}</span></div>'
+    QA_LABELS = {"mean_delta":"average change (0 = identical)","mean_shift":"brightness shift (0 = no relighting)",
+     "psnr":"closeness to original (higher = closer)","ssim_global":"structure kept (1 = all of it)",
+     "unchanged_pct":"% of pixels unchanged","transparent_pct":"% transparent","has_alpha":"has transparency"}
+    stats = "".join(f'<div class=stat><b>{e("Yes" if v else "No") if k=="has_alpha" else e(v)}</b><span>{e(QA_LABELS.get(k, k.replace("_"," ")))}</span></div>'
                     for k, v in qa.items() if k not in ("width", "height")) or \
             '<p class=muted>No QA yet — queue a tool first.</p>'
     viewer = f"""<div class=compare data-compare>
-<span class=tagba style="left:12px">Before · {a['width']}×{a['height']}</span>
-<span class=tagba style="right:12px">After · {latest['ow']}×{latest['oh']} · {e(latest['recipe'])} ({e(latest['engine'])})</span>
+<span class=tagba style="left:12px">Before<span class=tag-detail> · {a['width']}×{a['height']}</span></span>
+<span class=tagba style="right:12px">After<span class=tag-detail> · {latest['ow']}×{latest['oh']} · {e(plain(latest['recipe']))} ({e(latest['engine'])})</span></span>
 <img class=before src=/api/v1/assets/{a['id']}/image alt="Original {e(a['rel_path'])}" width={a['width']} height={a['height']}>
 <img class=after src=/api/v1/outputs/{latest['oid']}/image alt="Result" width={latest['ow']} height={latest['oh']}>
 <span class=handle></span>
@@ -171,7 +182,7 @@ def compare(store, asset_id, error="", notice=""):
 <p class="small muted" style="margin-top:8px">Result file: <span class=mono>{e(latest['opath'])}</span></p>""" if latest else \
         f'<div class=compare><img src=/api/v1/assets/{a["id"]}/image alt="{e(a["rel_path"])}" width={a["width"]} height={a["height"]}></div><p class=muted style="margin-top:12px">No result yet. Queue a tool from the library, or paint an object-removal mask below.</p>'
     history = "".join(f"""<div class=item><div class=head><span><span class="dot {r['status']}" style="display:inline-block"></span>
- <b>{e(r['recipe'])}</b> · {e(r['status'])} · {e(r['engine'])}{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}</span>
+ <b>{e(plain(r['recipe']))}</b> · {e(r['status'])} · {e(r['engine'])}{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}</span>
  {'<span class=muted small>'+str(r['ow'])+'×'+str(r['oh'])+'</span>' if r['oid'] else ''}</div>
 <details><summary>Detail for run {r['id']}</summary><div class=log>{e(r['error'] or 'No errors. Attempts: '+str(r['attempts'])+'. Queued '+str(r['queued_at'])+'.')}</div></details></div>"""
         for r in runs) or '<p class=muted>Nothing has run on this image yet.</p>'
@@ -199,7 +210,7 @@ def mask_page(store, asset_id):
 <p class="small muted" data-mask-msg aria-live=polite style="margin-bottom:8px">Paint a mask to enable a good result; the amber paint is the mask, not the final image.</p>
 <div style="overflow:auto;border:1px solid var(--color-border);border-radius:14px;background:#080808">
 <div data-stage style="position:relative;line-height:0">
-<img src=/api/v1/assets/{a['id']}/image alt="{e(a['rel_path'])}" width={a['width']} height={a['height']} style="width:100%;height:auto">
+<img src=/api/v1/assets/{a['id']}/image alt="{e(a['rel_path'])}" width={a['width']} height={a['height']} draggable=false style="width:100%;height:auto;user-select:none;-webkit-user-drag:none">
 <canvas width={a['width']} height={a['height']} style="position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none;opacity:.72"></canvas>
 </div></div>
 <script>
@@ -209,7 +220,7 @@ function pos(e){{const r=c.getBoundingClientRect();return[(e.clientX-r.left)/r.w
 function draw(e){{const[p,q]=pos(e);x.globalCompositeOperation=tool==='erase'?'destination-out':'source-over';
 x.strokeStyle='#e9b44c';x.fillStyle='#e9b44c';x.lineWidth=+document.querySelector('[data-size]').value;x.lineCap='round';
 if(last){{x.beginPath();x.moveTo(...last);x.lineTo(p,q);x.stroke()}}else{{x.beginPath();x.arc(p,q,x.lineWidth/2,0,7);x.fill()}}last=[p,q]}}
-c.addEventListener('pointerdown',e=>{{snap();down=true;last=null;draw(e)}});
+c.addEventListener('pointerdown',e=>{{e.preventDefault();snap();down=true;last=null;draw(e)}});
 addEventListener('pointermove',e=>down&&draw(e));addEventListener('pointerup',()=>{{down=false;last=null}});
 document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{{tool=b.dataset.tool;
 document.querySelectorAll('[data-tool]').forEach(o=>o.classList.toggle('primary',o===b))}});
@@ -245,19 +256,20 @@ def queue_page(store, error="", notice=""):
             out += f'<form method=post action=/api/v1/runs/{r["id"]}/cancel><button>Cancel</button></form>'
         return f'<span class=row>{out}<a class=btn href=/assets/{r["aid"]}>Compare</a></span>'
     items = "".join(f"""<div class=item><div class=head>
-<span><span class="dot {r['status']}" style="display:inline-block"></span> <b>{e(r['rel_path'])}</b><br>
-<span class="small muted">{e(r['pname'])} · {e(r['recipe'])} · {e(r['engine'])} · {e(r['status'])}
-{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}{' · chained after run '+str(r['parent_run_id']) if r['parent_run_id'] else ''}</span></span>
+<span style="display:flex;gap:12px;align-items:center"><img class=qthumb src=/thumb/{r['aid']} alt="" loading=lazy><span><span class="dot {r['status']}" style="display:inline-block"></span> <b>{e(r['rel_path'])}</b><br>
+<span class="small muted">{e(r['pname'])} · {e(plain(r['recipe']))} · {e(r['engine'])} · {e(r['status'])}
+{' · '+str(r['seconds'])+'s' if r['seconds'] is not None else ''}{' · chained after run '+str(r['parent_run_id']) if r['parent_run_id'] else ''}</span></span></span>
 {actions(r)}</div>
 <details {'open' if r['status']=='failed' else ''}><summary>Detail &amp; log for run {r['id']}</summary>
 <div class=log>{e(r['error'] or 'Attempts: '+str(r['attempts'])+chr(10)+'Queued: '+str(r['queued_at'])+chr(10)+'Idempotency: '+r['idempotency_key'][:16]+'… (finished work is never redone)')}</div>
 </details></div>""" for r in runs)
+    busy = st['runs'].get('queued',0) or st['runs'].get('running',0)
     body = f"""{msg(error,notice)}<div data-live></div><div class=top><div><h1>Queue</h1>
 <p class=muted>{'Paused — nothing new will start.' if st['paused'] else 'Running on demand. Crash or restart simply resumes.'}
-{' Measured '+str(st['measured_seconds_per_image'])+'s/image, ETA '+str(st['eta_seconds'])+'s.' if st['eta_seconds'] else ''}</p></div>
+{' Measured '+str(st['measured_seconds_per_image'])+'s per image, about '+eta_text(st['eta_seconds'])+' left — safe to walk away.' if st['eta_seconds'] else ''}</p></div>
 <div class=row>
-<form method=post action=/api/v1/queue/resume><button class=primary>{'Resume' if st['paused'] else 'Start'} queue</button></form>
-<form method=post action=/api/v1/queue/pause><button>Pause</button></form></div></div>
+{('<form method=post action=/api/v1/queue/resume><button class=primary>Resume queue</button></form>' if st['paused']
+  else f"<span class=pill>{'Running by itself' if busy else 'Idle — starts by itself'}</span>" + '<form method=post action=/api/v1/queue/pause><button>Pause</button></form>')}</div></div>
 <div class=stats style="margin-bottom:24px">{''.join(f'<div class=stat><b>{st["runs"].get(s,0)}</b><span>{s}</span></div>' for s in ('queued','running','done','failed','cancelled'))}</div>
 {items or '<div class=empty><h2>Queue is empty</h2><p>Pick a tool in the library and queue some images.</p></div>'}"""
     return shell(store, "Queue", body, "queue")
@@ -279,25 +291,29 @@ def qa_page(store):
     flicker_html = ('<section class=panel><h2>Consecutive-frame flicker</h2><div class=log>' +
         e(chr(10).join(f"{seq[j['index']]['rel_path']}: brightness jump {j['jump']}" for j in jumps)
           or "No brightness jumps over the threshold.") + '</div></section>')
-    trs = "".join(f"""<tr><td><a href=/assets/{r['aid']}>{e(r['rel_path'])}</a></td><td>{e(r['recipe'])}</td>
+    def verdict(r):
+        if r['verdict'] == 'flag': return 'failed', 'check this one'
+        if r['md'] is None: return '', 'not measured'
+        return 'done', 'looks ok'
+    trs = "".join(f"""<tr><td><a href=/assets/{r['aid']} style='display:flex;gap:12px;align-items:center'><img class=qthumb src=/thumb/{r['aid']} alt='' loading=lazy>{e(r['rel_path'])}</a></td><td>{e(plain(r['recipe']))}</td>
 <td>{e(r['md'] if r['md'] is not None else '—')}</td><td>{e(r['ms'] if r['ms'] is not None else '—')}</td>
 <td>{e(r['psnr'] if r['psnr'] is not None else '—')}</td><td>{e(r['un'] if r['un'] is not None else '—')}</td>
-<td><span class="dot {'failed' if r['verdict']=='flag' else 'done'}" style="display:inline-block"></span> {e(r['verdict'] or 'ok')}</td></tr>""" for r in rows)
+<td><span class="dot {verdict(r)[0]}" style="display:inline-block"></span> {verdict(r)[1]}</td></tr>""" for r in rows)
     body = f"""<div class=top><div><h1>QA</h1><p class=muted>Outliers first, so thousands of frames become a short list.
-Mean shift catches relighting; unchanged % catches drift. Flicker is checked per collection from consecutive means.</p></div>
+Brightness shift catches relighting; unchanged % catches drift. Rows with no numbers were not measured, and say so.</p></div>
 <span class=pill>Flagged <b>{len(flagged)}</b> / {len(rows)}</span></div>
-{'<section class="panel scroll"><table><thead><tr><th>Image</th><th>Tool</th><th>Mean delta</th><th>Mean shift</th><th>PSNR</th><th>Unchanged %</th><th>Verdict</th></tr></thead><tbody>'+trs+'</tbody></table></section>' if rows else '<div class=empty><h2>No results to check yet</h2><p>Run a tool and QA numbers land here automatically.</p></div>'}{flicker_html if rows else ''}"""
+{'<section class="panel scroll"><table><thead><tr><th>Image</th><th>Tool</th><th>Average change</th><th>Brightness shift</th><th>Closeness</th><th>Unchanged %</th><th>Verdict</th></tr></thead><tbody>'+trs+'</tbody></table></section>' if rows else '<div class=empty><h2>No results to check yet</h2><p>Run a tool and QA numbers land here automatically.</p></div>'}{flicker_html if rows else ''}"""
     return shell(store, "QA", body, "qa")
 
 def duplicates_page(store, groups, project_id=None):
     blocks = ""
     for i, g in enumerate(groups, 1):
         cards = "".join(f"""<article class=card><a href=/assets/{a['id']}><img src=/thumb/{a['id']} alt="{e(a['rel_path'])}" width=380 height=238>
-<span class=meta><span class=name>{e(a['rel_path'])}</span><span class="small muted">{a['width']}×{a['height']} · distance {d}</span></span></a></article>"""
+<span class=meta><span class=name>{e(a['rel_path'])}</span><span class="small muted">{a['width']}×{a['height']} · difference {d}</span></span></a></article>"""
                         for a, d in g)
         blocks += f'<section><h2 style="margin-bottom:12px">Group {i} <span class=muted>({len(g)} near-duplicates)</span></h2><div class=grid>{cards}</div></section>'
     body = f"""<div class=top><div><h1>Near-duplicates</h1>
-<p class=muted>Perceptual-hash groups for your review. Nothing is ever deleted automatically.</p></div></div>
+<p class=muted>Images that look almost the same, grouped for your review. Difference 0 means they look identical. Nothing is ever deleted automatically.</p></div></div>
 {blocks or '<div class=empty><h2>No near-duplicates found</h2><p>Every image here looks distinct at this threshold.</p></div>'}"""
     return shell(store, "Duplicates", body, "duplicates", project_id)
 
@@ -307,18 +323,19 @@ def settings_page(store, health):
         FROM projects p LEFT JOIN assets a ON a.project_id=p.id
         LEFT JOIN runs r ON r.asset_id=a.id LEFT JOIN outputs o ON o.run_id=r.id GROUP BY p.id""")
     events = store.q("SELECT * FROM events ORDER BY id DESC LIMIT 25")
-    tools = "".join(f"<tr><td>{e(k)}</td><td>{e(v)}</td></tr>" for k, v in TOOL_STATUS.items())
+    tools = "".join(f"<tr><td>{e(plain(k))}</td><td>{e(v)}</td></tr>" for k, v in TOOL_STATUS.items())
     body = f"""<div class=top><div><h1>Settings / GPU</h1>
 <p class=muted>On demand, 127.0.0.1 only, no login, no autostart. Port and paths live in local config, never in code.</p></div>
 <span class=pill>Engine <b>{e(store.cfg.get('engine','mock'))}</b></span></div>
 <section class=panel><h2>Engine status</h2>
-<div class=log>{e(json.dumps(health, indent=2))}</div>
+<p style="margin-top:8px">{'Working' if health.get('ok') else 'Not answering'} — {e(health.get('detail') or health.get('engine',''))}</p>
+<details><summary>Advanced: raw engine detail</summary><div class=log>{e(json.dumps(health, indent=2))}</div></details>
 <p class="small muted" style="margin-top:12px">Mock is deterministic Pillow work with no AI model. Local GPU paths are
 code-complete but untested until the spike script runs on the target machine — no speed or quality claim before that.</p></section>
 <section class="panel scroll"><h2 style="margin-bottom:12px">Tool status, honestly</h2>
 <table><thead><tr><th>Tool</th><th>Status</th></tr></thead><tbody>{tools}
-<tr><td>near-duplicates / contact sheets</td><td>Working (CPU)</td></tr>
-<tr><td>video</td><td>Later, docs only</td></tr></tbody></table></section>
+<tr><td>Near-duplicates / contact sheets</td><td>Working (CPU)</td></tr>
+<tr><td>Video</td><td>Later, docs only</td></tr></tbody></table></section>
 <section class="panel scroll"><h2 style="margin-bottom:12px">Storage</h2>
 <table><thead><tr><th>Project</th><th>Images</th><th>Outputs</th></tr></thead><tbody>
 {''.join(f"<tr><td>{e(r['name'])}</td><td>{r['assets']}</td><td>{round(r['obytes']/1048576,2)} MB</td></tr>" for r in storage) or '<tr><td colspan=3 class=muted>No projects yet</td></tr>'}
