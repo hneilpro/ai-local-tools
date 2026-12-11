@@ -50,7 +50,9 @@ nothing uploaded. A proven kernel is not a proven app path.
   3x at its own 78.2s; background ~15-20s/frame on CPU; live runs
   2026-12-11); a new eligible recipe brings its own measured rate or
   says unknown, and a size past the proven limit is refused, not tried
-  inside a user's job.
+  inside a user's job. Near the 3x/5760px ceiling the estimate warns
+  out loud: SeedVR2 time is content/size dependent and an off-runner
+  5120px 4x took 813.7s where a 5760px dark frame took 78.2s (0013).
 - Eligibility stays hardware + recipe proof (`routing.KAGGLE`); privacy
   stays the per-project upload policy. No content ceiling is coded in
   this repo — an owner policy hook may add its own rules outside it.

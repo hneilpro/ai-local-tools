@@ -69,9 +69,12 @@ RUNNER_PATH = run_dispatch.RUNNER_PATH
 _RECIPE_TOOLS = {"faithful-enhance": "enhance", "upscale": "upscale",
                  "background": "background"}
 _TOOL_RECIPES = {tool: recipe for recipe, tool in _RECIPE_TOOLS.items()}
-# Proven upscale ceiling (2026-12-11): 3x / 5760px / 18.7 MP fit one T4;
-# 4x and 8192px are untested and may OOM, so Kaggle refuses past this
-# instead of spending quota to find out inside a user's job.
+# Proven upscale ceiling (2026-12-11, DECISIONS 0013): 3x / 5760px /
+# 18.7 MP fit one T4 in 78.2s. 4x was then tested off-runner to
+# 5120x2880: no OOM (12.1 GB) but an 813.7s time cliff and no quality
+# case (3x already gained nothing over 2x); 8192px stays untested. The
+# cliff is content/size dependent, not a clean limit, so the gate does
+# not move and quota is not spent finding out inside a user's job.
 MAX_KAGGLE_SCALE, MAX_KAGGLE_EDGE = 3.0, 5760
 
 
@@ -253,7 +256,9 @@ class KaggleEngine:
         if recipe == "upscale" and _past_proven_upscale(params):
             return {"seconds": None, "quota": self.quota(0, recipe),
                     "detail": f"past the proven {MAX_KAGGLE_SCALE:g}x/{MAX_KAGGLE_EDGE}px; "
-                              "4x/8192px is untested and Kaggle dispatch refuses it"}
+                              "4x tested off-runner only to 5120px hit an 813.7s time "
+                              "cliff (no OOM, no quality case; 8192px untested), so "
+                              "Kaggle dispatch refuses it"}
         q = self.quota(1, recipe, params)
         return {"seconds": q["estimated_seconds"],
                 "detail": q["estimate_basis"], "quota": q}
@@ -297,8 +302,10 @@ class KaggleEngine:
         if recipe == "upscale" and _past_proven_upscale(params):
             raise KaggleRefused(
                 f"Kaggle upscale is proven to {MAX_KAGGLE_SCALE:g}x / {MAX_KAGGLE_EDGE}px "
-                "(18.7 MP, one T4, 2026-12-11); 4x/8192px is untested and may OOM, so "
-                "this stays local or comes down a size. Nothing was uploaded.")
+                "(18.7 MP, one T4, 2026-12-11); 4x tested off-runner only to 5120px "
+                "took 813.7s — a content/size-dependent time cliff, no OOM and no "
+                "quality case, 8192px untested — so this stays local or comes down "
+                "a size. Nothing was uploaded.")
         script = RUNNER_PATH.read_text(encoding="utf-8")
         issues = errors(validate_job(script, {"accelerator": accelerator}))
         if issues:

@@ -18,23 +18,29 @@ POLICIES = ("ask", "allow", "never")
 CPU_RECIPES = ("document-cleanup", "convert", "near-duplicates", "contact-sheet", "batch-rename-plan")
 # Fits a 15 GiB T4 AND the recipe is proven there. Anything else says why.
 # Live evidence 2026-12-11 through the one runner (docs/kaggle.md,
-# DECISIONS 0012). A caveat that cannot be gated in code keeps a recipe
+# DECISIONS 0012, 0013). A caveat that cannot be gated in code keeps a recipe
 # out; a caveat the user can see in the result rides in the reason.
 KAGGLE = {
  "faithful-enhance": (True, "SeedVR2 INT8 proven on a T4; fits 15 GiB"),
  "upscale": (True, "SeedVR2 INT8 proven on a T4 through the runner: 2x 34.9s, "
                      "3x/5760px (18.7 MP, no OOM) 78.2s but no better than 2x at "
-                     "matched size; 4x/8192px untested, so Kaggle refuses past 3x/5760px"),
+                     "matched size; 4x tested off-runner only to 5120px and hit an "
+                     "813.7s time cliff (no OOM, no quality case), so Kaggle refuses "
+                     "past 3x/5760px — and near that ceiling time is content/size "
+                     "dependent, so a job can take far longer than its estimate"),
  "background": (True, "BiRefNet_lite ONNX proven on a Kaggle CPU kernel (zero GPU "
                        "quota, ~15-20s a frame), one portrait: transparent/black usable, "
                        "thin dark fringe on white, a soft background wedge can be kept"),
- "expand-canvas": (False, "tried live 2026-12-11 and quality-failed: the new borders "
-                           "are a blurred smear, not a scene; needs a real masked-outpaint "
-                           "template before it runs anywhere as a tool"),
+ "expand-canvas": (False, "tried live 2026-12-11 and quality-failed both ways: the "
+                           "reference route gave a blurred smear, and true masked Klein "
+                           "inpaint gave sharp but wrong panels with hard seams; Klein is "
+                           "not an inpaint model — this needs a real inpaint/edit model"),
  "object-remove": (False, "conditional live pass only (one small object, soft dark "
-                           "background; the patch is blur, not reconstruction) and the "
-                           "app seam does not carry a mask yet; daylight, texture and "
-                           "large objects untested, and Auto cannot gate that honestly"),
+                           "background; the patch is blur, not reconstruction); daylight "
+                           "failed live both as a reference edit's limit and under true "
+                           "masked Klein inpaint (visible patched strip), the app seam "
+                           "carries no mask yet, and Auto cannot gate that honestly — "
+                           "needs a real inpaint/edit model"),
  "face-restore": (False, "interface only until the model licence is settled"),
  "old-photo": (False, "edit-model graph template not verified yet"),
  "document-cleanup": (False, "CPU tool; no GPU needed"),
@@ -124,7 +130,13 @@ def next_reset(now=None):
 # SeedVR2 INT8 on a T4: ~36-40s a frame after ~3.6 min of session setup in
 # the batch runs; through the consolidated runner 2x took 34.9s and
 # 3x/5760px 78.2s after ~108s of setup. The slow end stays the planning
-# number, and 3x plans at its own measured rate, never 2x's. Background
+# number, and 3x plans at its own measured rate, never 2x's. Off-runner
+# small inputs the same day were faster (720p2x 12.9s, 480p4x 23.8s,
+# 1080p2x 30.5s, enhance 2x-down 30.1s) but 720p4x to 5120x2880 took
+# 813.7s with no OOM, against the runner's 5760px dark frame at 78.2s:
+# a content/size-dependent cliff, not a slope. Planning rates keep the
+# measured slow end and the estimate says the cliff out loud; inventing a
+# per-megapixel curve from five points would be false precision. Background
 # is a CPU kernel: 67.7s of kernel time for three modes of one portrait
 # (~15-20s an item, model download included), zero GPU quota -- kernel
 # elapsed only, Kaggle queue/startup outside it is not measured. A recipe
@@ -135,7 +147,10 @@ _RATES = {  # recipe -> (seconds/frame, setup minutes, accelerator, basis)
  "faithful-enhance": (40, 3.6, "gpu", "measured SeedVR2 on a T4: ~36-40s/frame "
                       "+ ~3.6 min session setup (live runs 2026-12-11, docs/kaggle.md)"),
  "upscale": (40, 3.6, "gpu", "measured SeedVR2 on a T4 through the runner: 2x 34.9s, "
-             "3x/5760px 78.2s, setup ~108s-3.6 min (live 2026-12-11, docs/kaggle.md)"),
+             "3x/5760px 78.2s, setup ~108s-3.6 min (live 2026-12-11, docs/kaggle.md); "
+             "TIME-CLIFF WARNING: an off-runner 5120px 4x took 813.7s where a 5760px "
+             "dark frame took 78.2s, so near the 3x/5760px ceiling real time is "
+             "content/size dependent and can run far past this estimate"),
  "background": (20, 0.3, "cpu", "measured BiRefNet_lite CPU kernel: ~15-20s/frame, "
                 "67.7s for three modes incl. model download, zero GPU quota "
                 "(live 2026-12-11, docs/kaggle.md)"),

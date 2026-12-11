@@ -143,18 +143,27 @@ def test_run_one_frame_and_app_seam(wired, tmp_path):
 
 def test_mechanical_refusals_only(wired, tmp_path):
     eng = KaggleEngine(wired)
-    # The verdicts, gated (DECISIONS 0012): expand quality-failed live,
-    # object removal is conditional and Auto cannot gate "soft dark only".
+    # The verdicts, gated (DECISIONS 0012, 0013): expand quality-failed
+    # both ways, object removal conditional with daylight failed, and Auto
+    # cannot gate "soft dark only". Intentional change 0013: 4x is no
+    # longer "untested and may OOM" -- off-runner it ran without OOM into
+    # an 813.7s cliff, and the refusal must say that, not the old guess.
     with pytest.raises(KaggleRefused, match="quality-failed"):
         eng.dispatch(manifest(tmp_path, recipe="expand-canvas"))
     with pytest.raises(KaggleRefused, match="conditional live pass"):
         eng.dispatch(manifest(tmp_path, recipe="object-remove"))
     assert routing.eligibility("background")["eligible"]
     assert "fringe" in routing.eligibility("background")["reason"]  # caveat rides along
-    with pytest.raises(KaggleRefused, match="untested and may OOM"):
+    with pytest.raises(KaggleRefused, match="813.7s.*time cliff"):
         eng.dispatch(manifest(tmp_path, recipe="upscale", params={"scale": 4.0}))
-    with pytest.raises(KaggleRefused, match="untested and may OOM"):
+    with pytest.raises(KaggleRefused, match="813.7s.*time cliff"):
         eng.dispatch(manifest(tmp_path, recipe="upscale", params={"longest_edge": 8192}))
+    # The cliff warning rides where a user or AI plans, not only in docs.
+    assert "813.7s" in routing.eligibility("upscale")["reason"]
+    assert "TIME-CLIFF WARNING" in routing.quota({}, 1, "upscale")["estimate_basis"]
+    assert "daylight" in routing.eligibility("object-remove")["reason"]
+    assert "failed" in routing.eligibility("object-remove")["reason"]
+    assert "both ways" in routing.eligibility("expand-canvas")["reason"]
     wired["kaggle_quota_hours_remaining"] = 0.05  # genuinely insufficient, margin included
     with pytest.raises(KaggleRefused, match="quota gate refused.*resets"):
         eng.dispatch(manifest(tmp_path, n=3))

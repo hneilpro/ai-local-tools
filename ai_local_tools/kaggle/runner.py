@@ -16,7 +16,11 @@ recorded in the repo timeline):
   Through this runner 2026-12-11: 2x in 34.9s, PSNR 43.54 against the
   original -- the proven one-off recipe reproduced exactly; 3x/5760px
   (18.7 MP, one T4, no OOM) in 78.2s but no better than 2x at matched
-  size. 4x and the 8192px cap are untested and may OOM; not promised.
+  size. Off-runner the same day (DECISIONS 0013): small inputs fast
+  (720p2x 12.9s, 480p4x 23.8s, 1080p2x 30.5s), but 720p4x to
+  5120x2880 took 813.7s, 12.1 GB, no OOM -- a content/size-dependent
+  time cliff, not a clean limit. The app gate stays 3x/5760px;
+  8192px is untested and not promised.
 - generate-nova      SenseNova U1.6 INT8 reference edit. PROVEN live.
   A re-render/remaster engine, not a faithful enhancer.
 - generate-qwen      Qwen-Image Turbo INT8 reference edit. PROVEN live.
@@ -31,16 +35,27 @@ recorded in the repo timeline):
   ~15-20s an item), with caveats: transparent/black usable, a thin dark
   fringe and faint halo on white, one soft background wedge kept between
   the legs, interior alpha 254 not 255. One portrait, not every subject.
+  Full BiRefNet on GPU was proven cleaner off-runner (0013: 10.1s
+  first frame / 2.3 GB, a game frame 3.3s, clean hair/mask edges, a
+  foreground pole kept as salient -- a cutout, not subject-only);
+  it is a recorded future GPU variant, not wired here, and CPU lite
+  at zero GPU quota stays the runner default until it is.
 - expand             MECHANICS PASS, QUALITY FAIL live 2026-12-11: the
   borders came back a blurred smear, because the reference canvas is a
   blurred stretch and Klein is faithful to its reference. Kept in the
   runner as the recorded experiment, never labelled proven, not
-  app-eligible; a real masked-outpaint template is the next route.
+  app-eligible. True masked Klein inpaint was also tried off-runner
+  (0013, VAEEncodeForInpaint noise_mask, 20 steps, daylight, 176.8s)
+  and failed differently: sharp but wrong panels, hard seams, colour
+  mismatch. Klein is not an inpaint model either way; the next route
+  is a different, real inpaint/edit model, not another Klein template.
 - object-removal     CONDITIONAL live 2026-12-11: one small object in a
   soft dark background removed convincingly, everything outside the
   feathered mask pixel-identical, but the patch is blur, not
-  reconstruction. Daylight, in-focus texture and large objects are
-  untested, so it is not app-eligible yet either.
+  reconstruction. Daylight then FAILED off-runner under true masked
+  Klein inpaint (0013: visible patched strip, 119.5s, worse than the
+  dark conditional pass); in-focus texture and large objects have no
+  pass either. Not app-eligible; needs a real inpaint/edit model.
   Neither edit tool invents node names: both reuse the proven Klein
   reference graph verbatim and composite the original pixels back
   everywhere the tool was not asked to change.
