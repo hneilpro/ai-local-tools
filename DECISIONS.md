@@ -150,6 +150,15 @@ Local GPU claims are now earned, narrowly: faithful-enhance and upscale (SeedVR2
 ### Consequences
 Local rates replace "unknown until the spike" in the engine estimate (8s warm at 1080p 2x). Kaggle routing and its T4 rates are unchanged — they were always labelled by source. Remaining install work (app install on the box, services panel row, site tile) is a separate step, not part of this spike.
 
+## 0018 — Missing source files answer a clean 404, never a 500; the install smoke project is removed from the installed copy
+- Date: 2026-12-11 · Status: Accepted
+### Context
+Live find on the installed copy the same evening as 0017: the owner started the app from the panel, opened it, and the one imported asset (the install pass's own synthetic smoke image) rendered a broken thumbnail and a 500 on its image view. Root cause chain, all evidenced in the app's own logs: the smoke import pointed at a file inside the install pass's temp pile, the temp pile was trashed at close (correctly, per the one-temp-pile rule), and the thumbnail/asset-image/output-image endpoints had no existence check, so a missing file threw an unhandled FileNotFoundError — 500 with a traceback, which also lit the panel row's error flag. A second, earlier confusion the same evening traced to timing, not code: an agent verification cycle stopped the app seconds after the owner's own start click, so his start appeared to fail; his next start (20:55 EST) succeeded and stayed up.
+### Decision
+Two fixes. (1) Code: `/thumb/{id}`, `/api/v1/assets/{id}/image`, and `/api/v1/outputs/{id}/image` check the file exists and answer a clean 404 (`file_missing` on the API routes) instead of throwing. Pinned by a regression test that fails on the old code. Classification of the new test: regression — it restores the honest-error behaviour the API contract already promised. (2) Data: the "Install smoke test" project is removed from the installed copy's database (rows only; its output file in the outputs folder is a keeper record and stays on disk) — a synthetic test shell with a dead source file has no place in the owner's library. The Desert Stalker project is untouched.
+### Consequences
+An asset whose file is later moved or deleted now degrades to a plain 404 in the UI instead of breaking pages and flagging the panel row. Install/smoke procedures should import from a keeper location, not a temp pile, until a project-delete route exists; noted for the install docs. No status labels change; no new feature ID (hardening of F-001/F-013 surfaces).
+
 ## 0017 — Installed on the 4090: app, panel row, site tile; first real project shelled
 - Date: 2026-12-11 · Status: Accepted
 ### Context

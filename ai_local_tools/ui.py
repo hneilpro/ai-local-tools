@@ -168,11 +168,11 @@ or point it at a whole folder. Originals are never modified.</p></div>
 <section class=drop data-drop data-project={pid}>
 <h2>Add images — singles or whole folders</h2>
 <p class=muted style="margin:8px 0 16px">Drag images or a folder anywhere onto this panel, pick them, or import a folder in place (nothing is moved).</p>
-<div class=row>
+<div class=import-grid>
 <label>Single images<input type=file data-pick multiple accept="image/*"></label>
 <label>Whole folder<input type=file data-pick webkitdirectory></label>
-<form method=post action=/api/v1/projects/{pid}/import class=row>
-<label>Or a folder path on this machine<input name=path required placeholder="<workspace>/images" size=28></label>
+<form method=post action=/api/v1/projects/{pid}/import class=import-path>
+<label>Or a folder path on this machine<input name=path required placeholder="<workspace>/images"></label>
 <button>Import folder</button></form></div>
 <p class="small muted" data-drop-msg aria-live=polite style="margin-top:8px"></p></section>
 {busy_note}<section class=panel style="margin-bottom:24px"><h2>Where this project may run</h2>

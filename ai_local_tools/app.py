@@ -110,7 +110,10 @@ def create_app(cfg=None, start_worker=True):
         cache = store.data / "thumbs"; cache.mkdir(exist_ok=True)
         p = cache / f"{a['sha256'][:20]}.jpg"
         if not p.exists():
-            im = Image.open(a["source_path"]).convert("RGB"); im.thumbnail((480, 320), Image.LANCZOS)
+            try:
+                im = Image.open(a["source_path"]).convert("RGB"); im.thumbnail((480, 320), Image.LANCZOS)
+            except (FileNotFoundError, OSError):
+                return Response(status_code=404)  # source file moved/deleted: clean 404, never a 500
             im.save(p, "JPEG", quality=82)
         return FileResponse(p)
     @app.get("/llms.txt", include_in_schema=False)

@@ -23,6 +23,20 @@ def seed(c, tmp_path, n=3):
     assert c.post(f"/api/v1/projects/{pid}/import", json={"path": str(tmp_path / "imgs")}).json()["imported"] == n
     return pid
 
+def test_missing_source_file_is_clean_404_not_500(client, tmp_path):
+    # Regression (2026-12-11 live find): an imported asset whose source file was
+    # later deleted made /thumb, /assets/{id}/image and /outputs/{id}/image throw
+    # unhandled FileNotFoundError -> 500 with a traceback. They must answer a
+    # clean 404 (file_missing) instead; the app and its other pages stay up.
+    pid = seed(client, tmp_path, 1)
+    aid = client.get(f"/api/v1/projects/{pid}/assets").json()["items"][0]["id"]
+    (tmp_path / "imgs" / "f0.png").unlink()
+    r = client.get(f"/thumb/{aid}", follow_redirects=False)
+    assert r.status_code == 404
+    r = client.get(f"/api/v1/assets/{aid}/image")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "file_missing"
+    assert client.get("/api/v1/health").json()["ok"] is True
+
 def test_capabilities_honest(client):
     d = client.get("/api/v1/capabilities").json()
     tools = {t["recipe"]: t["status"] for t in d["tools"]}

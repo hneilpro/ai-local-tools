@@ -2,6 +2,8 @@
 Newest on top. Raw output in `_logs/`; curated critique in `_history/`.
 
 ## Unreleased
+### Fixed (missing-file hardening, DECISIONS 0018)
+- Live find on the installed copy: the install smoke project's only asset pointed into the install temp pile, which was trashed at close; its thumbnail and image views threw unhandled FileNotFoundError (500 + traceback, panel row error flag lit). The three image endpoints (thumb, asset image, output image) now answer a clean 404 / `file_missing`; regression test added (fails on old code, passes on the fix), 128 tests green, scan clean. The smoke project was removed from the installed copy's database the same pass (output file kept on disk as the smoke record); the installed copy was synced and restarted through the panel and left running at the owner's start.
 ### Installed (4090 install pass, DECISIONS 0017)
 - App installed on the 4090 in the custom-tools folder from local main 302ca08 (copy with .git, origin = public repo), uv-managed CPython 3.12.16 venv (numpy 2.5.5 pin has no 3.11 wheel), requirements + onnxruntime 1.32.0, config engine `local`, port 8912 verified free first, models pointed at the shared store, no Kaggle transport on this install.
 - Panel row added (backup taken first) and verified in the rendered panel: start via the panel → running, HTTP 200, real pid, inline job log under the row; logs view returns the app's own log files; stop via the panel → port free, row stopped. No Start all/Stop all, no autostart; app left stopped.

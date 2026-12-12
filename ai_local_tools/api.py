@@ -138,11 +138,15 @@ def make_router(store):
     def asset_image(aid: int):
         a = store.one("SELECT source_path FROM assets WHERE id=?", (aid,))
         if not a: raise ApiError("asset_not_found", f"No asset {aid}.", status=404)
+        if not Path(a["source_path"]).exists():
+            raise ApiError("file_missing", f"The file for asset {aid} is not on disk any more: {a['source_path']}", status=404)
         return FileResponse(a["source_path"])
     @r.get("/outputs/{oid}/image")
     def output_image(oid: int):
         o = store.one("SELECT path FROM outputs WHERE id=?", (oid,))
         if not o: raise ApiError("output_not_found", f"No output {oid}.", status=404)
+        if not Path(o["path"]).exists():
+            raise ApiError("file_missing", f"The file for output {oid} is not on disk any more: {o['path']}", status=404)
         return FileResponse(o["path"])
     @r.post("/outputs/{oid}/open-folder")
     async def open_folder(oid: int, request: Request):
