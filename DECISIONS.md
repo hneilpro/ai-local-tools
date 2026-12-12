@@ -159,6 +159,15 @@ Two fixes. (1) Code: `/thumb/{id}`, `/api/v1/assets/{id}/image`, and `/api/v1/ou
 ### Consequences
 An asset whose file is later moved or deleted now degrades to a plain 404 in the UI instead of breaking pages and flagging the panel row. Install/smoke procedures should import from a keeper location, not a temp pile, until a project-delete route exists; noted for the install docs. No status labels change; no new feature ID (hardening of F-001/F-013 surfaces).
 
+## 0019 — Import row rebuilt as three parallel blocks at one control height
+- Date: 2026-12-11 · Status: Accepted
+### Context
+The owner opened the installed app the evening of 0017 and reported the Add images panel's layout "a little bit off": the three import options did not line up. Harsh rendered review (1920/1100/390, headless Chromium, plus the owner's own Windows screenshot, which shows it strongest) confirmed six defects, all in the import row: the third label sat on a lower baseline (flex row, align-items:end, unequal group heights); the file-pick boxes were taller than the path input and button (file input height is driven by the selector button's 44px min-height plus the input's own padding and border, >=62px against 44px controls); the third option had no block structure of its own; the selector button was cramped in its box; the path width came from an arbitrary size attribute; the row left dead space at full width. The rest of the page checked clean at all three widths. Full critique: _history/2026-12-11-import-layout-critique.md.
+### Decision
+The import row is a three-column grid of parallel blocks (path block spans both columns at mid width, single column stack on phone). Every control in the grid is pinned to one height (48px) and the file-selector button is sized to fit inside it with the standard token padding, so the three labels share one baseline and the three controls share top and bottom edges at every width. Markup and CSS only: no wording, behaviour, route, or API change; the global file-selector rule is untouched (the sizing override is scoped to the import grid).
+### Consequences
+F-032. Verified rendered before/after at full, half and phone widths with a second critique pass against the defect list (all six closed, nothing else on the page moved), zero console errors, 128 tests green, security scan clean. The code itself was swept into the 0018 commit and its publish snapshot by the parallel pass running the same evening (working tree was shared); the installed copy received the two changed files in this pass (hash-verified against the repo), was restarted through the panel, and was verified serving the new markup with the fixed row rendered in the box's own browser — left running, as the owner had started it.
+
 ## 0017 — Installed on the 4090: app, panel row, site tile; first real project shelled
 - Date: 2026-12-11 · Status: Accepted
 ### Context

@@ -38,7 +38,7 @@ Unchecked states, named: import error notice (server-rendered banner above
 the panel, cannot affect the row layout), drag-over state (colour change
 only).
 
-## Fix (DECISIONS 0018)
+## Fix (DECISIONS 0019)
 
 The row becomes a three-column grid of parallel blocks (one column at phone
 width, the path block spanning both columns at mid width). Every control in
