@@ -2,6 +2,12 @@
 Newest on top. Raw output in `_logs/`; curated critique in `_history/`.
 
 ## Unreleased
+### Proven (4090 GPU spike, DECISIONS 0016)
+- Probe first: GPU had only a short on-demand tenant (~3.6 GB), ComfyUI/Ollama/SillyTavern off, InvokeAI up; nothing unloaded, starting state restored after (ComfyUI stopped, GPU back to ~3.0 GB, InvokeAI untouched; the tenant's own server finished its work and exited on its own).
+- Weights: SeedVR2 UNET + VAE (Comfy-Org/SeedVR2 @a31b4bb) and BiRefNet lite ONNX (onnx-community @de15b22) downloaded to quarantine, sha256 matched the repo pins exactly, Defender scan clean, installed in the shared store.
+- SeedVR2 frame (d2e-67, 1920x1080, 2x, seed 1234, lab) on local ComfyUI 0.47.0: 17.8s cold incl. model load, 7.98s warm, peak total VRAM 10,998 MiB with the tenant resident. Vs the Kaggle winner: PSNR 47.16, mean delta 0.774, 93.94% unchanged — inside the pair gate (92.38% unchanged, 0.47/255); vs original PSNR 42.14; cold/warm outputs byte-identical; zoomed face crop visually indistinguishable from the winner. PASS.
+- BiRefNet lite local: 11.45s for the same frame, alpha sane (78.61% transparent, 20.60% opaque, 0.79% mid), RGB untouched where opaque.
+- Edit templates: none exported, deliberately — Klein stack is present on the box but 0013 proved the model class fails both jobs; gap recorded exactly in docs/models.md. Status labels + capabilities test updated as an intentional change (0016). Keeper outputs + README in the H: project test folder (2026-12-11-4090-spike).
 ### Fixed (dedicated UI audit, DECISIONS 0015)
 - UI-only pass at the owner's word, no GPU/Kaggle contact: synthetic 127-asset instance, every page/state at 1680/900/390/360, zero console errors, zero page overflow, 14-stop keyboard pass clean. Fixed same pass: paused queue promised a countdown in two places (now says paused; rate humanised); a blocked submit discarded the picked tool/routing (the redirect now returns them, re-selected); all <summary> disclosures were 32px, under the 44px floor (now 44px+); phone top block ate ~600px and grew with project count (project list capped with internal scroll, routing bar compacts to one row); long filenames truncated identically with no title (full path on the name, library + duplicates; duplicates thumb raw #111 tokenised); empty-library copy said "on the left", false on phone. 127 tests (2 new, F-030), scan clean, CSS 11.7 KB. Critique: _history/2026-12-11-ui-audit-critique.md.
 ### Added

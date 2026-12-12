@@ -4,7 +4,7 @@ Base: `http://127.0.0.1:8912` (config-driven). OpenAPI: `/api/openapi.json`, doc
 
 Auth: localhost, no token by default. Browser CSRF applies to posts: either GET `/api/v1/health` first, keep the `alt_csrf` cookie, and send it as `X-CSRF` (the bundled client/CLI/MCP do this), or set `api_token` in local config and send `X-API-Token`. Errors are always `{"error":{"code","message","hint"}}`.
 
-First call, always: `GET /api/v1/capabilities` — per-tool status (working-cpu / mock-working-gpu-untested / interface-only), engines, models, GPU state. Never tell the owner a GPU tool works while its status says untested.
+First call, always: `GET /api/v1/capabilities` — per-tool status (working-cpu / working-local-gpu / interface-only), engines, models, GPU state. Never tell the owner a GPU tool works while its status says untested.
 
 ## Typical workflow (Python)
 ```python

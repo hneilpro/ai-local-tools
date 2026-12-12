@@ -5,7 +5,7 @@ SeedVR2Conditioning -> 1-step KSampler (seed 1234) -> VAEDecode ->
 SeedVR2PostProcessing (lab). The proven run saved the native larger
 frame and downscaled with Pillow Lanczos afterwards; this code keeps
 that exact shape (no in-graph downscale) so the look cannot drift.
-Live verification on the target machine is still deferred (spike).
+Live verification on the target machine happened 2026-12-11 (DECISIONS 0016).
 """
 import hashlib, json
 
@@ -29,9 +29,9 @@ RECIPES = {
 # Honest per-tool status, shown in the UI and README. Never upgrade a
 # label without a live test on the target machine.
 TOOL_STATUS = {
- "faithful-enhance": "Mock working · SeedVR2 GPU untested",
- "upscale": "Mock working · SeedVR2 GPU untested",
- "background": "Mock working · BiRefNet GPU untested",
+ "faithful-enhance": "Working · SeedVR2 live-tested on the 4090 (2026-12-11)",
+ "upscale": "Working · SeedVR2 live-tested on the 4090 (2026-12-11)",
+ "background": "Working · BiRefNet live-tested locally (2026-12-11)",
  "expand-canvas": "Mock working · edit-model graph template needed",
  "object-remove": "Mask UI + mock working · edit-model graph template needed",
  "face-restore": "Mock working · GFPGAN interface only",

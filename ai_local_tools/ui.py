@@ -400,7 +400,7 @@ def settings_page(store, health):
 <p style="margin-top:8px">{'Working' if health.get('ok') else 'Not answering'} — {e(health.get('detail') or health.get('engine',''))}</p>
 <details><summary>Advanced: raw engine detail</summary><div class=log>{e(json.dumps(health, indent=2))}</div></details>
 <p class="small muted" style="margin-top:12px">Mock is deterministic Pillow work with no AI model. Local GPU paths are
-code-complete but untested until the spike script runs on the target machine — no speed or quality claim before that.</p></section>
+live-tested on this machine 2026-12-11 (DECISIONS 0016) — measured rates and QA in docs/models.md.</p></section>
 <section class="panel scroll"><h2 style="margin-bottom:12px">Tool status, honestly</h2>
 <table><thead><tr><th>Tool</th><th>Status</th></tr></thead><tbody>{tools}
 <tr><td>Near-duplicates / contact sheets</td><td>Working (CPU)</td></tr>

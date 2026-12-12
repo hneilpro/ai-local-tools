@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Deferred GPU spike — UNTESTED. Run on the target machine only, when
-the GPU is free. Refuses to run while ComfyUI's queue is busy.
+"""GPU spike — ran on the target machine 2026-12-11 (DECISIONS 0016).
+Re-run only when the GPU is free. Refuses to run while ComfyUI's queue is busy.
 
   python scripts/spike_local_gpu.py --dry-run
   python scripts/spike_local_gpu.py --image <one frame> --reference <known-good result>

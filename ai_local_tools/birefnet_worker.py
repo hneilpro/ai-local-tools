@@ -1,8 +1,8 @@
 """Standalone BiRefNet ONNX matte worker. Run by BiRefNetEngine as a
 subprocess; requires onnxruntime (GPU build on the target machine).
-UNTESTED LIVE: input size, normalisation and output shape follow the
-published BiRefNet model cards (1024x1024, ImageNet mean/std, sigmoid
-matte) and must be verified in scripts/spike_local_gpu.py before use.
+Input size, normalisation and output shape follow the published
+BiRefNet model cards (1024x1024, ImageNet mean/std, sigmoid matte);
+verified live on the target machine 2026-12-11 (DECISIONS 0016).
 Usage: python -m ai_local_tools.birefnet_worker MODEL.onnx IN MASK.png
 """
 import sys

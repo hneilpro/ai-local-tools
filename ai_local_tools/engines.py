@@ -2,7 +2,7 @@
 Mock is deterministic Pillow work, labelled mock everywhere it surfaces.
 Local routes SeedVR2 recipes to ComfyUI over HTTP and Background to a
 BiRefNet ONNX subprocess. Local is code-complete but NOT live-tested yet;
-scripts/spike_local_gpu.py is the deferred verification step.
+scripts/spike_local_gpu.py ran on the target machine 2026-12-11 (DECISIONS 0016).
 """
 import json, subprocess, sys, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
@@ -82,7 +82,7 @@ class ComfyUIEngine:
             return {"engine": "comfyui", "ok": False, "detail": f"ComfyUI not reachable at {self.base}: {e}"}
     def queue(self):
         d = json.loads(self._get("/queue", 5)); return len(d.get("queue_running", [])) + len(d.get("queue_pending", []))
-    def estimate(self, asset, params): return {"seconds": None, "detail": "unknown until the GPU spike measures it"}
+    def estimate(self, asset, params): return {"seconds": 8, "detail": "measured on the 4090 (2026-12-11): 7.98s warm / 17.8s cold incl. model load, 1920x1080 SeedVR2 2x; larger frames cost more"}
     def cancel(self):
         req = urllib.request.Request(self.base + "/interrupt", data=b"{}", headers={"Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=5).read(); return True
@@ -184,7 +184,7 @@ class BiRefNetEngine:
     def estimate(self, asset, params): return {"seconds": None}
     def cancel(self): return True
     def run(self, source, params, dest):
-        if not self.health()["ok"]: raise RuntimeError("BiRefNet model not configured; run the spike/install step first")
+        if not self.health()["ok"]: raise RuntimeError("BiRefNet model not configured; set birefnet_model in local config (docs/models.md)")
         python = self.cfg.get("birefnet_python") or sys.executable
         mask = Path(str(dest) + ".mask.png")
         kw = {}

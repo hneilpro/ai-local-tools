@@ -64,7 +64,7 @@ def capabilities(store):
     for name, params in RECIPES.items():
         label = TOOL_STATUS[name]
         kind = status_map.get(name) or ("interface-only" if "interface only" in label else
-               "mock-working-gpu-untested" if "GPU untested" in label else "mock-working-template-needed")
+               "working-local-gpu" if "live-tested" in label else "mock-working-template-needed")
         tools.append({"recipe": name, "tool": params["tool"], "version": 1,
                       "status": kind, "status_detail": label, "default_params": params,
                       "kaggle": routing.eligibility(name)})
@@ -83,7 +83,7 @@ def capabilities(store):
                        "seedvr2_unet": store.cfg.get("seedvr2_unet"), "seedvr2_vae": store.cfg.get("seedvr2_vae"),
                        "graph_templates": list((store.cfg.get("graph_templates") or {}).keys())},
             "gpu": {**routing.probe_gpu(store.cfg), "status": routing.probe_gpu(store.cfg)["state"],
-                    "spike": "Tool quality/speed still unclaimed until scripts/spike_local_gpu.py runs on the target machine."},
+                    "spike": "Spike ran on the 4090 2026-12-11 (DECISIONS 0016): SeedVR2 and BiRefNet live-tested, rates and QA in docs/models.md."},
             "limits": {"max_upload_mb": 64, "max_upscale_longest_edge": 8192, "bind": store.cfg.get("host")},
             "chaining": "POST /api/v1/queue with chain:[{recipe,params},...]"}
 

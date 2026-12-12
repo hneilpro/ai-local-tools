@@ -26,7 +26,7 @@ def seed(c, tmp_path, n=3):
 def test_capabilities_honest(client):
     d = client.get("/api/v1/capabilities").json()
     tools = {t["recipe"]: t["status"] for t in d["tools"]}
-    assert tools["document-cleanup"] == "working-cpu" and "gpu-untested" in tools["faithful-enhance"]
+    assert tools["document-cleanup"] == "working-cpu" and tools["faithful-enhance"] == "working-local-gpu"  # spike proven, DECISIONS 0016
     assert d["gpu"]["status"] == "unknown" and "spike" in d["gpu"]  # probe off in tests; never guessed and set(RECIPES) <= set(tools)
 
 def test_full_workflow_dry_run_idempotency_results(client, tmp_path):
