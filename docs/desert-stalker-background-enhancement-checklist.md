@@ -69,7 +69,7 @@ Audience: whichever AI takes over this project. The owner does NOT verify anythi
 ### After (all must pass; you do this, not the owner)
 - [ ] Output is 1920x1080 PNG, decodes cleanly, sha256 recorded.
 - [ ] Visual same-scene check at full size, plus one zoomed crop (face/fine detail if present, else busiest texture): same composition, objects, lighting direction; nothing added, removed, warped, or relit; any text/signage unchanged.
-- [ ] Numbers in the proven band (reference: d2e-67 local vs approved winner PSNR 47.16, 93.94% unchanged, mean delta 0.774; vs original PSNR 42.14, 82.01% unchanged, mean delta 1.37): PSNR vs original ≥ 40, mean delta vs original roughly 0.8–2.0, mean shift within ±1. Outside = flagged.
+- [ ] Numbers in the proven band, measured with the app QA fields (the numbers every app run records). Reference frame d2e-67, local app run vs original: PSNR 42.14, mean delta 1.37, mean shift −1.07, unchanged 82.01% (byte-identical reproduction of the 2026-12-11 spike output, re-verified in the chunk-001 pilot). Band: PSNR vs original ≥ 40, mean delta vs original roughly 0.8–2.0, mean shift within ±0.6 of the local reference −1.07 (that is, −1.67 to −0.47). Outside = flagged. Calibration note (pilot correction, 2026-12-11): an earlier version of this band said "mean shift within ±1" — that bound came from the Kaggle batch's metric script and would flag the proven local reference itself (−1.07); the band above is anchored on the local app output, which is what every batch run produces.
 - [ ] Determinism spot-proof for the chunk's first image: re-run gives a byte-identical file (hash match). If not, halt the chunk and diagnose.
 
 ### Install (adding the override — never swapping)

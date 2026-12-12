@@ -178,9 +178,12 @@ def make_router(store):
     @r.post("/dry-run")
     async def dry(request: Request):
         d, _ = await payload(request)
+        scope_ids = d.get("asset_ids") or ([d["asset_id"]] if d.get("asset_id") else None)
         return service.dry_run(store, int(d["project_id"]), d.get("recipe", "faithful-enhance"),
                                d.get("params"), d.get("engine"), d.get("routing"),
-                               str(d.get("queue_anyway")).lower() in ("1","true","yes"))
+                               str(d.get("queue_anyway")).lower() in ("1","true","yes"),
+                               asset_ids=scope_ids, q=d.get("q"), status=d.get("status"),
+                               collection=d.get("collection"))
     @r.post("/queue", status_code=201)
     async def queue(request: Request):
         d, form = await payload(request)

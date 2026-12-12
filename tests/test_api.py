@@ -63,6 +63,24 @@ def test_full_workflow_dry_run_idempotency_results(client, tmp_path):
                                                 "params": {"scale": 2}}).json()
     assert dry2["already_done"] == 3 and dry2["estimated_seconds"] is not None
 
+def test_dry_run_honours_asset_scope(client, tmp_path):
+    # Regression (chunk-001 pilot, 2026-12-11): dry-run silently ignored the
+    # scope fields /queue accepts (asset_id, asset_ids, q) and always reported
+    # whole-project counts, so a one-image question got a 132-image answer.
+    pid = seed(client, tmp_path)
+    assets = client.get(f"/api/v1/projects/{pid}/assets").json()["items"]
+    one = client.post("/api/v1/dry-run", json={"project_id": pid, "recipe": "upscale",
+                                               "asset_id": assets[0]["id"]}).json()
+    assert one["total"] == 1 and one["to_run"] == 1 and one["scope"]["asset_ids"] == [assets[0]["id"]]
+    two = client.post("/api/v1/dry-run", json={"project_id": pid, "recipe": "upscale",
+                                               "asset_ids": [a["id"] for a in assets[:2]]}).json()
+    assert two["total"] == 2
+    byq = client.post("/api/v1/dry-run", json={"project_id": pid, "recipe": "upscale",
+                                               "q": "f1"}).json()
+    assert byq["total"] == 1
+    whole = client.post("/api/v1/dry-run", json={"project_id": pid, "recipe": "upscale"}).json()
+    assert whole["total"] == 3 and whole["scope"]["asset_ids"] is None
+
 def test_errors_shape_pagination_bulk(client, tmp_path):
     pid = seed(client, tmp_path, 5)
     e = client.get("/api/v1/projects/999")

@@ -87,8 +87,23 @@ def capabilities(store):
             "limits": {"max_upload_mb": 64, "max_upscale_longest_edge": 8192, "bind": store.cfg.get("host")},
             "chaining": "POST /api/v1/queue with chain:[{recipe,params},...]"}
 
-def dry_run(store, project_id, recipe, params=None, engine=None, routing_mode=None, queue_anyway=False):
+def dry_run(store, project_id, recipe, params=None, engine=None, routing_mode=None, queue_anyway=False,
+            asset_ids=None, q=None, status=None, collection=None):
     assets = store.q("SELECT * FROM assets WHERE project_id=?", (project_id,))
+    # Same scope fields as /queue (asset_id/asset_ids, q, status, collection).
+    # Before the chunk-001 pilot fix, dry-run silently ignored them and always
+    # reported whole-project counts - a scoped question got a project answer.
+    if asset_ids:
+        wanted = {int(x) for x in asset_ids}
+        assets = [a for a in assets if a["id"] in wanted]
+    if q:
+        assets = [a for a in assets if str(q).lower() in a["rel_path"].lower()]
+    if collection:
+        assets = [a for a in assets if (store.one("SELECT name FROM collections WHERE id=?",
+                        (a["collection_id"],)) or {}).get("name") == collection]
+    if status:
+        from .ui import asset_status
+        assets = [a for a in assets if asset_status(store, a["id"]) == status]
     rec = store.recipe(recipe, params); engine = engine or store.cfg.get("engine", "mock")
     done = 0
     import hashlib
@@ -103,7 +118,10 @@ def dry_run(store, project_id, recipe, params=None, engine=None, routing_mode=No
     decision = ({"engine": "mock", "reason": "Mock — test/dev engine", "mode": "mock", "blocked": False}
                 if engine == "mock" or (not requested and store.cfg.get("engine") == "mock")
                 else routing.decide(store, project, recipe, max(todo, 1), requested, queue_anyway))
-    return {"project_id": project_id, "recipe": recipe, "engine": engine, "total": len(assets),
+    return {"project_id": project_id, "recipe": recipe, "engine": engine,
+            "scope": {"asset_ids": [int(x) for x in asset_ids] if asset_ids else None,
+                      "q": q, "status": status, "collection": collection},
+            "total": len(assets),
             "already_done": done, "to_run": todo,
             "estimated_seconds": round(rate * todo, 1) if rate else None,
             "estimate_basis": "measured rate on this machine" if rate else "unknown: nothing measured yet, no invented number",
