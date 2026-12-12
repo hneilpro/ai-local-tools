@@ -1,12 +1,1 @@
-{
-  "id": "ai-local-tools",
-  "name": "AI Local Tools",
-  "description": "Enhance, upscale, background, expand, cleanup - local image tools",
-  "url": "http://127.0.0.1:8912",
-  "health_url": "http://127.0.0.1:8912/api/v1/health",
-  "start": "powershell -NoProfile -WindowStyle Hidden -File <install>/start-ai-local-tools.ps1",
-  "stop": "powershell -NoProfile -WindowStyle Hidden -File <install>/stop-ai-local-tools.ps1",
-  "open_in_new_tab": true,
-  "start_opens_nothing": true,
-  "autostart": false
-}
+{"autostart":false,"description":"Image tools on this PC: make images cleaner or bigger, cut backgrounds, expand, clean documents. On-demand only - leave stopped when not in use.","group":"Windows","health_url":"http://127.0.0.1:8912/api/v1/health","id":"ai-local-tools","installed":"2026-12-11, verified in the rendered panel (start/stop cycle, inline logs)","kind":"win-port","logs":["<install>/data/_logs/ai-local-tools.log","<install>/data/_logs/ai-local-tools.err.log"],"name":"AI Local Tools","open_in_new_tab":true,"port":8912,"proc_names":["pythonw.exe","python.exe","python3.10.exe","python3.12.exe"],"start_opens_nothing":true,"start_ps":"<install>/start-ai-local-tools.ps1","url":"http://127.0.0.1:8912"}

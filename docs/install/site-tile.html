@@ -1,6 +1,14 @@
-<!-- Owner-only local tile. Links to localhost, like the services panel tile. -->
+<!-- Owner-only local tile (live since 2026-12-11). On the owner's homepage this is
+     one object in the 4090 Local section's local-apps list:
+     { name: "AI Local Tools", hint: "Enhance, upscale, cut backgrounds, clean documents",
+       icon: "✨", cls: "ailocaltools", url: "http://127.0.0.1:8912/",
+       key: "ailocaltools", added: "2026-12-11" }
+     Local-section tiles carry no household audience tag, so the restricted
+     household view never shows this tile or its section (verified by rendering
+     the page as both identities). Links to localhost: works only in a browser
+     on the 4090 itself. Standalone-anchor form below for reference. -->
 <a class="tile" href="http://127.0.0.1:8912" target="_blank" rel="noopener">
   <span class="tile-name">AI Local Tools</span>
-  <span class="tile-desc">Make images cleaner, bigger, cut backgrounds, expand, clean documents</span>
+  <span class="tile-desc">Enhance, upscale, cut backgrounds, clean documents</span>
   <span class="tile-meta">Local · on demand · 127.0.0.1:8912</span>
 </a>

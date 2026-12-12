@@ -8,9 +8,9 @@ API-first: every capability is a versioned REST route under `/api/v1`; the human
 
 | Tool | Status |
 |---|---|
-| Make it cleaner (faithful enhance, SeedVR2) | Mock working · GPU untested |
-| Make it bigger (upscale 2x/3x/4x/longest edge, SeedVR2) | Mock working · GPU untested |
-| Cut the background (BiRefNet: transparent/black/white/custom) | Mock working · GPU untested |
+| Make it cleaner (faithful enhance, SeedVR2) | **Working (local GPU, live-tested 2026-12-11)** |
+| Make it bigger (upscale 2x/3x/4x/longest edge, SeedVR2) | **Working (local GPU, live-tested 2026-12-11)** |
+| Cut the background (BiRefNet: transparent/black/white/custom) | **Working (local, live-tested 2026-12-11)** |
 | Expand the canvas (outpaint) | Mock working · edit graph template needed |
 | Object removal (paint a mask) | Mask UI + mock working · edit graph template needed |
 | Fix faces (GFPGAN) | Mock working · interface only |
@@ -20,11 +20,22 @@ API-first: every capability is a versioned REST route under `/api/v1`; the human
 | Near-duplicates, contact sheets, rename plan | **Working (CPU)** |
 | Video | Later, docs only |
 
-"GPU untested" means exactly that: code complete, tested against mocks and a fake ComfyUI server, never run on the target GPU yet. `scripts/spike_local_gpu.py` is the deferred verification (version, nodes, model hashes, one timed frame, look comparison) and refuses to run while the GPU queue is busy. No speed or quality claim before it runs.
+Local GPU status was earned on the target machine on 2026-12-11 (DECISIONS 0016): SeedVR2 enhance/upscale and BiRefNet background ran live on the owner's 4090 with hash-verified weights — a 1920x1080 frame at 2x took 7.98s warm / 17.8s cold, output inside the Kaggle reference pair's own variance (PSNR 47.16). The edit tools still honestly say "template needed": no inpaint/edit model has passed the quality gate yet (DECISIONS 0013). Rates and pins: [docs/models.md](docs/models.md).
 
 ## Where jobs run
 
-A switch at the top of every page: Auto (local GPU first, Kaggle free quota when it is busy), Local only, or Kaggle only — saved, with GPU busy/free and quota beside it, plus a per-job override and a per-project upload policy (ask by default / allow / never; never-upload beats everything). Every run says where it ran and why. The internal Kaggle engine package (`ai_local_tools/kaggle/`: quota gate, validators, the one runner kernel live-proven 2026-12-11, measured per-recipe rates) is in, but live dispatch is not wired yet — the owner's reviewed transport is the one seam in [docs/kaggle.md](docs/kaggle.md) — so Kaggle jobs fail plainly today and nothing uploads; the contract is [docs/kaggle-engine-interface.md](docs/kaggle-engine-interface.md).
+A switch at the top of every page: Auto (local GPU first, Kaggle free quota when it is busy), Local only, or Kaggle only — saved, with GPU busy/free and quota beside it, plus a per-job override and a per-project upload policy (ask by default / allow / never; never-upload beats everything). Every run says where it ran and why. The internal Kaggle engine package (`ai_local_tools/kaggle/`: quota gate, validators, the one runner kernel live-proven 2026-12-11, measured per-recipe rates) is in, and the app path through it was proven end to end on the owner's machine (DECISIONS 0014). Live dispatch goes through one owner-local transport seam named in local config only ([docs/kaggle.md](docs/kaggle.md)); an install without that seam configured fails Kaggle jobs plainly and uploads nothing. The contract is [docs/kaggle-engine-interface.md](docs/kaggle-engine-interface.md).
+
+## Installed on the owner's machine (for other AIs)
+
+Since 2026-12-11 this app is installed on the owner's 4090 PC at `AI-Workspace\Programs\CustomTools\AILocalTools` (layout-relative; the same folder holds a short `README.install.md` — read it first if you are standing in that folder). It is also public here: github.com/hneilpro/ai-local-tools.
+
+- Start/stop: the owner's local services panel (127.0.0.1:8911, row "AI Local Tools") or the `start-ai-local-tools.ps1` / `stop-ai-local-tools.ps1` launchers in the install folder. Port 8912, 127.0.0.1 only, no login. On-demand only: no autostart, no service — start it when you need it, stop it when you finish, and leave it stopped.
+- Use it API-first: `GET /api/v1/capabilities` before claiming any tool works, dry-run before big batches, submit + poll, jobs are hash-idempotent. Full guide: [docs/AI_GUIDE.md](docs/AI_GUIDE.md).
+- Measured on that machine (2026-12-11): SeedVR2 2x on a 1920x1080 frame ≈ 8s warm (≈18s cold, once per ComfyUI session); BiRefNet background ≈ 11.5s per 1080p frame. Models live in the shared store (`AI-Models`: SeedVR2 under `diffusion_models` + `vae`, BiRefNet lite under `background_removal`) — never re-download or copy weights into this repo.
+- GPU manners on that box: it is shared and on-demand. Check the queue/GPU state first (the routing endpoint reports it), never kill another program's process, and restore whatever you found (e.g. reload a resident Ollama model you unloaded, verify the app that uses it) when your window ends.
+- One standing project already exists in the installed app: "Desert Stalker background image enhancement" (local routing only, upload policy ask). Its plan and per-image checklist live in this repo: [docs/desert-stalker-background-enhancement-plan.md](docs/desert-stalker-background-enhancement-plan.md) and [docs/desert-stalker-background-enhancement-checklist.md](docs/desert-stalker-background-enhancement-checklist.md) — read both before touching that project.
+- Never put the owner's name, credentials, tokens (the Kaggle token above all), generated images, or machine data files in this repo — the scanner fails closed on all of them.
 
 ## Run
 
