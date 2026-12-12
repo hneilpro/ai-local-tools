@@ -14,7 +14,9 @@ Audience: whichever AI takes over this project. The owner does NOT verify anythi
 ## 1. Exact locations (4090 box, Windows side)
 
 - AI Local Tools install: AI-Workspace\Programs\CustomTools\AILocalTools (start/stop via the local services panel at http://127.0.0.1:8911 or the launcher in that folder; app port per the install README in that folder — read it, do not assume).
-- AI Local Tools project name (exact): "Desert Stalker background image enhancement".
+- AI Local Tools project name (exact): "Desert Stalker background image enhancement" (app project id 2). Its upload policy is set to never and its routing preference to local (section 2).
+- Project folder (this project, separate from Desert Stalker Tracker — do not put anything in the tracker folder): AI-Workspace\Projects\DesertStalkerBackgroundEnhancement\ — holds README.md (the project map), MASTER-CHECKLIST.md (the master tracking checklist, section 6), chunk folders, and NeedsReview\.
+- Inventory source: AI-Workspace\Projects\DesertStalkerTracker\Gallery\AllImages — the tracker project's gallery is this project's source folder only. READ-ONLY: enumerate and copy out, never modify, move, rename, or delete anything in it. The originals you enhance are your own copies under the chunk folders (section 5).
 - ComfyUI: AI-Workspace\Repos\ComfyUI, version 0.47.0, port 8188. Start it only for a GPU window; stop it when the window ends.
 - Models (AI-Models, already downloaded and hash-verified 2026-12-11 — re-verify hashes before your first run):
   - diffusion_models\seedvr2_3b_int8_convrot.safetensors — sha256 c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157
@@ -26,7 +28,8 @@ Audience: whichever AI takes over this project. The owner does NOT verify anythi
 
 ## 2. Safety and privacy rules (hard, no exceptions)
 
-- Local only. This project's images never leave the 4090 box: no Kaggle, no cloud upload, no external API. In AI Local Tools, run with routing Local; the project upload policy stays ask/never.
+- Local only, hard restriction (the owner's instruction, 2026-12-11). Local only — the game's mature content would breach Kaggle's policies, so nothing from this project is ever uploaded. This project's images never leave the 4090 box: no Kaggle, no cloud upload, no external API. The AI Local Tools project is set to upload policy = never — the never-upload setting that overrides every routing mode and every per-job override — and routing preference = local. If you find either setting changed, restore never/local and note it in the ledger before running anything.
+- The source gallery AI-Workspace\Projects\DesertStalkerTracker\Gallery\AllImages is read-only source material for this project: enumerate and copy out only — never modify, move, rename, or delete anything in it.
 - Never put the owner's name, personal paths from other machines, tokens, or credentials in any file, log, commit, or message about this project. In shared docs say "the owner".
 - The game is adult content: handle the images as data, keep them only in the project folders above and the game override — never copy them into chat deliverables beyond the owner's own evidence collage, never into the public GitHub repo (the repo excludes generated images by rule; keep it that way).
 - Originals are sacred: read-only treatment. Any step that would overwrite an original is a stop-the-line error.
@@ -74,11 +77,18 @@ Audience: whichever AI takes over this project. The owner does NOT verify anythi
 - [ ] Re-hash the original game file: identical to its before-hash.
 - [ ] Toggle verification for the chunk: ON serves the enhanced file (hash match to your verified output), OFF serves the byte-identical original. Verify through the game's actual file path, not just folder listings.
 - [ ] Ledger row completed (section 6) before the next image counts as done.
+- [ ] MASTER-CHECKLIST row checked off in the same pass (status installed + chunk + date, section 6) — checking off is a pipeline step, not a later chore; the next image does not start until this row is marked.
 
 ## 6. Ledger (one row per image — a chunk is done only when every row is complete)
 
 Columns: chunk id | game-relative path | original sha256 | dimensions | job id | seconds | output sha256 | PSNR vs original | unchanged % | mean delta | visual check pass/flag + checking AI name + date | override installed (yes/no) | original re-hash match (yes/no) | toggle verified (yes/no) | notes.
 Ledger header (fill once, on takeover): override file exact path + format | ComfyUI version | model hashes verified (date) | app version/commit.
+
+Master checklist (project level — the single progress source of truth): MASTER-CHECKLIST.md in the project root, one row per image (checkbox | image name | source location | status: pending / enhanced / QA passed / installed / needs-review | chunk id | date). The per-chunk ledgers above hold the detailed QA numbers; the master checklist is the progress record they feed, and a chunk report may only claim images that are checked off there.
+- Auto check-off: updating MASTER-CHECKLIST.md is a step of the pipeline itself. The moment an image passes QA and its override is installed, check its row off (status + date + chunk) in the same pass, before the next image starts. A chunk is not done while its rows are unmarked.
+- Auto-discovery: every chunk begins with a read-only re-scan of the source folder AI-Workspace\Projects\DesertStalkerTracker\Gallery\AllImages. Any image present there with no row yet gets a new pending row marked with the date found, and the header counts are updated — images added to the gallery later join the queue automatically and can never fall outside the checklist.
+- The header always shows: total rows, checked-off count, needs-review count, pending count, last re-scan date — updated at every chunk close.
+- Seeded state (2026-12-11): the 11 d2e-67–71 frames are rows marked installed; a plain listing counted 19,512 image files in the source folder (enumerated count — every gallery image, not only backgrounds). The running AI's first job is the full inventory that enumerates every remaining image into the master checklist before batch work starts; do not treat the count as rows.
 
 ## 7. Failures and flags — organise them for later review, never block on it
 
@@ -98,7 +108,7 @@ Ledger header (fill once, on takeover): override file exact path + format | Comf
 
 ## 8. Organisation and cleanliness (standing, every chunk, no exceptions)
 
-- The project root AI-Workspace\Projects\DesertStalkerBackgroundEnhancement\ holds ONLY: README.md (what this project is, the folder map below, current totals — kept current), the ledger, chunk folders named chunk-<NNN>-<game-day-or-area> (zero-padded, sequential, never renamed after creation), NeedsReview\, and _temp references in the ledger. Nothing else lives at the root — no loose images, no stray scripts, no "final2" files.
+- The project root AI-Workspace\Projects\DesertStalkerBackgroundEnhancement\ holds ONLY: README.md (what this project is, the folder map below, current totals — kept current), MASTER-CHECKLIST.md (the master tracking checklist — the project-level progress record; per-chunk detail lives in each chunk's ledger-<chunk-id>.md), chunk folders named chunk-<NNN>-<game-day-or-area> (zero-padded, sequential, never renamed after creation), NeedsReview\, and _temp references in the ledger. Nothing else lives at the root — no loose images, no stray scripts, no "final2" files.
 - Inside each chunk folder, exactly: originals\, enhanced-1920x1080\, qa\, ledger-<chunk-id>.md, summary-<chunk-id>.md. Files keep the game's own filenames; QA files are named <filename>__before-after.png and <filename>__crop.png so they sort beside their image.
 - A README.md in the project root is the map: every folder explained in one line, where the ledger is, where failures live, where solutions live, and the current status (chunks done, images installed, failures pending). Any AI landing here cold should understand the whole project from that one file plus the ledger. Update it at every chunk close — a stale README is a defect.
 - One temp pile for the whole project: AI-Workspace\_temp\desert-stalker-batch — all staging, downloads, and scratch go there and nowhere else; it is emptied to the Recycle Bin at every chunk close, and the close-out records that it was emptied.
@@ -109,6 +119,7 @@ Ledger header (fill once, on takeover): override file exact path + format | Comf
 ## 9. Chunk close-out and handover
 
 - Counts: inventoried / skipped / enhanced / installed / flagged, with the flagged list and reasons.
+- MASTER-CHECKLIST.md updated: every image from this chunk checked off (or marked needs-review), header counts and last re-scan date refreshed. A chunk whose rows are unmarked is not closed.
 - Evidence in the chunk folder (section 1): before/after pairs, crops, metrics file, ledger. Deliver to the owner: collage preview + the exact copy-paste H: chunk folder path.
 - NeedsReview updated (section 7): every failure from this chunk filed, index.html rebuilt, failures-summary.md counts refreshed.
 - Update the plan's status line and this project's notes in AI Local Tools with: last chunk id, totals, end GPU state (ComfyUI stopped/running, Ollama as found), temp pile trashed (yes/no).
